@@ -15,6 +15,7 @@
 use std::time::Instant;
 
 use sunbox_core::loader::{FirmwareImage, discover_local_firmware};
+use sunbox_core::morph::{FilterState, Morph, Scene};
 use sunbox_core::voice::cv;
 use sunbox_core::{Arpeggiator, SingleEdit, SunboxEngine};
 
@@ -433,7 +434,7 @@ fn velocity_patch(fw: &FirmwareImage) -> (SunboxEngine, [u16; 64]) {
     let mut words = eng.preset_words(0);
     words[0x1A] = 48;
     words[0x2D] = ((cv::VEAMT as u16) << 8) | 0x78;
-    eng.send_sysex_single_patch_live(0, &words);
+    eng.send_sysex_single_patch_live(0, &words, None);
     run(&mut eng, 4_410);
     (eng, words)
 }
@@ -586,7 +587,7 @@ fn an_edit_reaches_the_same_settings_as_loading_the_patch() {
             edited.edit_single(&SingleEdit::between(&old, &new)),
             "{name}"
         );
-        loaded.send_sysex_single_patch_live(0, &new);
+        loaded.send_sysex_single_patch_live(0, &new, None);
         run(&mut edited, 4_410);
         run(&mut loaded, 4_410);
 
@@ -640,7 +641,7 @@ fn edits_and_preset_loads_take_effect_in_the_order_they_were_made() {
 
     // The later edit adds to the one that is still waiting.
     let [loaded, first, second] = [[30, 31], [200, 31], [200, 251]].map(with_waves);
-    eng.send_sysex_single_patch_live(0, &loaded);
+    eng.send_sysex_single_patch_live(0, &loaded, None);
     assert!(eng.edit_single(&SingleEdit::between(&loaded, &first)));
     assert!(eng.edit_single(&SingleEdit::between(&first, &second)));
     run(&mut eng, 8_820);
@@ -648,9 +649,165 @@ fn edits_and_preset_loads_take_effect_in_the_order_they_were_made() {
 
     // A preset replaces the edit that is still waiting.
     assert!(eng.edit_single(&SingleEdit::between(&second, &first)));
-    eng.send_sysex_single_patch_live(0, &loaded);
+    eng.send_sysex_single_patch_live(0, &loaded, None);
     run(&mut eng, 8_820);
     assert_eq!(waves(&eng), [30, 31]);
+}
+
+/// The filter that the OS has set all voices to.
+fn filter_of_the_os(eng: &SunboxEngine) -> FilterState {
+    let [first, others @ ..] = std::array::from_fn::<_, 8, _>(|voice| {
+        let mut words = [0; 64];
+        words[..0x20].copy_from_slice(&eng.bus.sram[0x0200 + 0x20 * voice..][..0x20]);
+        // Its switches: those of Scene 1 where the morph voltage still holds a pole there.
+        let latch = eng.bus.voices[voice].latch;
+        let near_one = eng.cpu.pw1dch < 0x20;
+        let held = if near_one { !(latch[8] >> 4) & 7 } else { 0 };
+        words[0x20] = u16::from_le_bytes([0, latch[1] ^ held]);
+        FilterState::of(&words)
+    });
+    assert!(others.iter().all(|other| *other == first), "{others:?}");
+    first
+}
+
+/// A patch that differs from `words` in every setting that MORPH changes.
+fn other_filter(words: &[u16; 64]) -> FilterState {
+    let mut bytes = FilterState::of(words).to_bytes();
+    for (i, byte) in bytes[..10].iter_mut().enumerate() {
+        *byte = byte.wrapping_add(90 + 2 * i as u8) & 0xFE;
+    }
+    bytes[10] ^= 0x1F;
+    FilterState::from_bytes(bytes)
+}
+
+#[test]
+fn morph_moves_the_filter_between_the_recorded_scenes() {
+    let Some(fw) = load_fw_or_skip() else {
+        return;
+    };
+    let (mut eng, words) = velocity_patch(&fw);
+    let one = FilterState::of(&words);
+    let morph_to = |eng: &mut SunboxEngine, value| {
+        eng.control_change(0, 61, value);
+        run(eng, 2_205);
+    };
+
+    // As the manual has it: a changed filter goes to Scene 2, and nothing moves by that.
+    eng.control_change(0, 14, 20);
+    eng.control_change(0, 56, 99);
+    run(&mut eng, 2_205);
+    let two = filter_of_the_os(&eng);
+    assert_ne!(one, two);
+    assert_eq!(eng.filter_state(), two);
+    eng.record_scene(Scene::Two);
+    run(&mut eng, 2_205);
+    assert_eq!(filter_of_the_os(&eng), two);
+    assert_eq!(eng.morph(), Some(Morph { one, two }));
+
+    morph_to(&mut eng, 0);
+    assert_eq!(filter_of_the_os(&eng), one);
+    morph_to(&mut eng, 64);
+    let between = filter_of_the_os(&eng);
+    assert_eq!(between, eng.filter_state());
+    assert_eq!(
+        between.cutoff(),
+        one.cutoff().midpoint(two.cutoff()),
+        "{one:?} {two:?}"
+    );
+
+    // Any other Single has no scenes.
+    eng.send_sysex_single_patch_live(0, &words, None);
+    run(&mut eng, 8_820);
+    morph_to(&mut eng, 90);
+    assert_eq!(eng.morph(), None);
+    assert_eq!(filter_of_the_os(&eng), one);
+}
+
+#[test]
+fn a_loaded_patch_sounds_as_stored_and_still_morphs() {
+    let Some(fw) = load_fw_or_skip() else {
+        return;
+    };
+    let (mut eng, mut words) = velocity_patch(&fw);
+    let scenes = Morph {
+        one: FilterState::of(&words),
+        two: other_filter(&words),
+    };
+    // The filter was changed once more after the morph.
+    words[0x25] = words[0x25] & 0xFF00 | 0x64;
+    words[0x13] = words[0x13] & 0xFF00 | 0x22;
+    let stored = FilterState::of(&words);
+    eng.send_sysex_single_patch_live(0, &words, Some(scenes));
+    run(&mut eng, 8_820);
+    assert_eq!(filter_of_the_os(&eng), stored);
+    assert_eq!((eng.filter_state(), eng.morph()), (stored, Some(scenes)));
+
+    for (value, scene) in [(0, scenes.one), (127, scenes.two)] {
+        eng.control_change(0, 61, value);
+        run(&mut eng, 2_205);
+        let reached = filter_of_the_os(&eng);
+        assert_eq!(reached, eng.filter_state(), "{value}");
+        for (r, s) in reached.to_bytes().into_iter().zip(scene.to_bytes()) {
+            assert!(r.abs_diff(s) <= 2, "{value}: {reached:?} {scene:?}");
+        }
+    }
+}
+
+#[test]
+fn scenes_come_back_with_their_preset() {
+    let Some(fw) = load_fw_or_skip() else {
+        return;
+    };
+    let (mut eng, words) = velocity_patch(&fw);
+    let scenes = Morph {
+        one: FilterState::of(&words),
+        two: other_filter(&words),
+    };
+    for slot in [5, 6, 0, 133] {
+        eng.store_single_preset_words(slot, &words);
+    }
+    for slot in [5, 0, 133] {
+        eng.set_preset_morph(slot, Some(scenes));
+    }
+    eng.program_change(0, 5);
+    run(&mut eng, 8_820);
+    assert_eq!(eng.morph(), Some(scenes));
+    eng.program_change(0, 6);
+    run(&mut eng, 8_820);
+    assert_eq!(eng.morph(), None);
+    for slot in [0, 133] {
+        eng.select_single_preset_live(0, slot);
+        run(&mut eng, 8_820);
+        assert_eq!(eng.morph(), Some(scenes), "{slot}");
+        eng.control_change(0, 61, 127);
+        run(&mut eng, 2_205);
+        assert_eq!(filter_of_the_os(&eng), eng.filter_state(), "{slot}");
+        assert_ne!(filter_of_the_os(&eng), scenes.one, "{slot}");
+    }
+    eng.store_single_preset_words(5, &words);
+    eng.select_single_preset_live(0, 5);
+    run(&mut eng, 8_820);
+    assert_eq!(eng.morph(), None, "another preset took the slot");
+}
+
+#[test]
+fn a_scene_is_recorded_before_the_morph_that_follows_it() {
+    let Some(fw) = load_fw_or_skip() else {
+        return;
+    };
+    let (mut eng, words) = velocity_patch(&fw);
+    eng.control_change(0, 14, 20);
+    eng.record_scene(Scene::Two);
+    eng.control_change(0, 61, 0);
+    run(&mut eng, 4_410);
+    assert_eq!(filter_of_the_os(&eng), FilterState::of(&words));
+    // A knob turned after a morph wins, and the switches too.
+    eng.control_change(0, 15, 77);
+    eng.control_change(0, 88, 9);
+    run(&mut eng, 4_410);
+    assert_eq!(eng.filter_state().resonance(), 154);
+    assert!(!eng.filter_state().low_pass()[0]);
+    assert_eq!(filter_of_the_os(&eng), eng.filter_state());
 }
 
 #[test]
@@ -843,7 +1000,7 @@ fn mod_wheel_and_velocity_raise_the_cutoff_cv() {
     // Vel 1: lo = amount (+100), hi = curve(0) | dest(0x13 = CUTOF)
     w[0x2D] = (0x13u16 << 8) | 0x64;
     w[0x13] = 0x0040; // dark base cutoff
-    eng.send_sysex_single_patch_live(0, &w);
+    eng.send_sysex_single_patch_live(0, &w, None);
     let mut settle_l = vec![0.0f32; 4_410];
     let mut settle_r = vec![0.0f32; 4_410];
     eng.render_stereo(&mut settle_l, &mut settle_r);
@@ -1235,7 +1392,7 @@ fn boot_with_restart(fw: &FirmwareImage, on: bool) -> SunboxEngine {
     let mut eng = boot_settled(fw);
     let mut words = eng.edit_buffer_words();
     words[0x22] = (words[0x22] & !0x0080) | (u16::from(on) << 7);
-    eng.send_sysex_single_patch_live(0, &words);
+    eng.send_sysex_single_patch_live(0, &words, None);
     run_midi(&mut eng, 600);
     eng
 }
@@ -1309,7 +1466,7 @@ fn filter_calibration_patch_whistles_an_octave_above_vco_1() {
     let mut eng = boot_settled(&fw);
     let mut words: [u16; 64] = std::array::from_fn(|i| eng.preset_words(2)[i]);
     words[0x06] = 0; // VCO 1 is only there to beat against; measure the whistle alone
-    eng.send_sysex_single_patch_live(0, &words);
+    eng.send_sysex_single_patch_live(0, &words, None);
     render(&mut eng, 22_050);
     eng.note_on(0, 72, 100);
     render(&mut eng, 22_050);
@@ -1413,7 +1570,7 @@ fn clocked_lfos_restart_on_the_beat() {
         // About half a cycle until the clock restarts it.
         let seconds = period as f64 * 60.0 / 24.0 / bpm;
         words[0x2B] = (0.5 / seconds / 0.0285).min(128.0) as u16;
-        eng.send_sysex_single_patch_live(0, &words);
+        eng.send_sysex_single_patch_live(0, &words, None);
         render(&mut eng, 11_025);
 
         let mut restarts: Vec<f64> = Vec::new();

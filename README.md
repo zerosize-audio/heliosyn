@@ -78,7 +78,11 @@ Each part of the synth has its own page: VCO, RCO, FILTER, ENV/LFO and ROUTING. 
 
 ROUTING is where most of the synth's character comes from. Four routing elements each add two sources, multiply them by a modifier and send the result to a destination, and all of them run at audio rate. Velocity and MIDI controllers have pages of their own next to them.
 
-The filter's four poles each switch between low-pass and high-pass and have a cutoff offset of their own. MORPH fades between two such settings.
+The filter's four poles each switch between low-pass and high-pass and have a cutoff offset of their own.
+
+MORPH moves the filter between two settings that you record. Set the filter and press **REC SCENE 1**, change it and press **REC SCENE 2**, then turn MORPH: fully left is Scene 1, fully right is Scene 2. A scene holds the cutoff, the resonance, the pole offsets and switches, ENV 1 AMT and the attack, decay and sustain of envelope 1. A pole that is low-pass in one scene and high-pass in the other switches halfway. Scenes work in Single mode only.
+
+The hardware forgets both scenes when you load a preset. Here **STORE** keeps them with the patch, and so do banks, exported files and projects. An exported file still starts with the standard preset dump, and the scenes follow in a message of their own. This hasn't been tried on a real SunSyn yet.
 
 ![The FILTER page](docs/media/filter.png)
 

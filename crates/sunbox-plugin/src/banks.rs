@@ -12,8 +12,9 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::os_files::{self, NUM_SINGLES, PresetBank, write_atomically};
+use crate::os_files::{self, PresetBank, write_atomically};
 use crate::patch_model::decode_ascii_name;
+use crate::scenes::Single;
 use crate::settings::{self, Settings};
 
 /// The library's folder in the data folder, and its index there.
@@ -232,8 +233,8 @@ impl Place {
                     for presets in found.banks {
                         self.add_bank(library, &name, presets, &mut report)?;
                     }
-                    for words in found.singles {
-                        self.add_single(library, &words, &mut report)?;
+                    for single in found.singles {
+                        self.add_single(library, &single, &mut report)?;
                     }
                 }
                 Ok(())
@@ -268,38 +269,34 @@ impl Place {
         Ok(())
     }
 
-    /// Puts `words` after the last of the singles, starting a bank when there is no room.
+    /// Puts `single` after the last of the singles, starting a bank when there is no room.
     fn add_single(
         &self,
         library: &mut Library,
-        words: &[u16; 64],
+        single: &Single,
         report: &mut Report,
     ) -> Result<(), String> {
-        let slot_of = |i: usize| u8::try_from(i).expect("a bank has at most 256 singles");
         let mut collecting = library.banks.iter_mut().filter(|b| b.collects_singles);
         if let Some(known) = collecting.find_map(|b| {
-            let i = b.presets.singles.iter().position(|w| w == words)?;
-            Some((b.id, slot_of(i)))
+            let slot = (0..=255).find(|&slot| b.presets.single(slot).as_ref() == Some(single))?;
+            Some((b.id, slot))
         }) {
             report.known_singles += 1;
             report.show.get_or_insert(known);
             return Ok(());
         }
-        let room = library
-            .banks
-            .iter_mut()
-            .find(|b| b.collects_singles && b.presets.singles.len() < NUM_SINGLES);
-        let slot = if let Some(bank) = room {
-            let mut presets = bank.presets.clone();
-            presets.singles.push(*words);
+        let room = library.banks.iter_mut().find_map(|bank| {
+            let mut presets = bank.collects_singles.then(|| bank.presets.clone())?;
+            let slot = presets.push(single)?;
+            Some((bank, presets, slot))
+        });
+        let slot = if let Some((bank, presets, slot)) = room {
             presets.save_to(&self.bank_file(bank.id))?;
             bank.presets = presets;
-            (bank.id, slot_of(bank.presets.singles.len() - 1))
+            (bank.id, slot)
         } else {
-            let first = PresetBank {
-                singles: vec![*words],
-                multis: Vec::new(),
-            };
+            let mut first = PresetBank::default();
+            first.push(single);
             (self.add(library, SINGLES, first, true)?.id, 0)
         };
         report.singles += 1;
@@ -334,10 +331,10 @@ impl Place {
 
     /// Adds one patch to the singles.
     #[must_use]
-    pub fn keep_single(&self, words: &[u16; 64]) -> Report {
+    pub fn keep_single(&self, single: &Single) -> Report {
         let mut report = Report::default();
         let done = self.change(|library| {
-            self.add_single(library, words, &mut report)?;
+            self.add_single(library, single, &mut report)?;
             Ok(true)
         });
         report.problems.extend(done.err());
@@ -348,14 +345,13 @@ impl Place {
     ///
     /// # Errors
     /// Returns a message if the bank or slot is gone or the file cannot be written.
-    pub fn store(&self, id: Id, slot: u8, words: &[u16; 64]) -> Result<(), String> {
+    pub fn store(&self, id: Id, slot: u8, single: &Single) -> Result<(), String> {
         self.change(|library| {
             let bank = library.banks.iter_mut().find(|b| b.id == id);
             let presets = bank.map(|b| &mut b.presets).ok_or("the bank is gone")?;
-            *presets
-                .singles
-                .get_mut(usize::from(slot))
-                .ok_or("the bank has no such slot")? = *words;
+            if !presets.replace(slot, single) {
+                return Err("the bank has no such slot".to_owned());
+            }
             presets.save_to(&self.bank_file(id))?;
             Ok(true)
         })
@@ -529,6 +525,10 @@ pub fn count(n: usize, what: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use sunbox_core::morph::{FilterState, Morph};
+
     use super::*;
     use crate::os_files::encode_single_patch_sysex;
 
@@ -542,6 +542,7 @@ mod tests {
         PresetBank {
             singles: (from..from + singles).map(single).collect(),
             multis: (from..from + multis).map(|v| [v; 34]).collect(),
+            morphs: BTreeMap::new(),
         }
     }
 
@@ -615,14 +616,14 @@ mod tests {
     fn single_patches_collect_in_one_bank() {
         let p = scratch("singles");
         let r = p.import(&[
-            p.file("a.syx", &encode_single_patch_sysex(&single(40))),
-            p.file("b.syx", &encode_single_patch_sysex(&single(41))),
+            p.file("a.syx", &encode_single_patch_sysex(&single(40).into())),
+            p.file("b.syx", &encode_single_patch_sysex(&single(41).into())),
         ]);
         assert_eq!(r.summary(), "ADDED 2 PATCHES TO SINGLES");
         assert_eq!(r.show, Some((p.id("SINGLES"), 0)));
         // Renamed, it still collects them, also several from one file.
         p.rename(p.id("SINGLES"), "Finds").unwrap();
-        let two = [42, 41].map(|v| encode_single_patch_sysex(&single(v)));
+        let two = [42, 41].map(|v| encode_single_patch_sysex(&single(v).into()));
         let r = p.import(&[p.file("c.syx", &two.concat())]);
         assert_eq!(
             r.summary(),
@@ -632,7 +633,10 @@ mod tests {
         // A full bank starts another.
         let id = p.id("Finds");
         presets(0, 256, 0).save_to(&p.bank_file(id)).unwrap();
-        assert_eq!(p.keep_single(&single(999)).show, Some((p.id("SINGLES"), 0)));
+        assert_eq!(
+            p.keep_single(&single(999).into()).show,
+            Some((p.id("SINGLES"), 0))
+        );
         assert_eq!(p.names(), ["Finds", "SINGLES"]);
     }
 
@@ -641,13 +645,43 @@ mod tests {
         let p = scratch("store");
         p.import_file("Set.syx", &presets(0, 256, 128));
         let id = p.id("Set");
-        p.store(id, 200, &single(777)).unwrap();
+        p.store(id, 200, &single(777).into()).unwrap();
         let mut expected = presets(0, 256, 128);
         expected.singles[200] = single(777);
         assert_eq!(p.load().banks[0].presets, expected);
         p.remove(id).unwrap();
-        assert!(p.store(id, 0, &single(1)).is_err());
+        assert!(p.store(id, 0, &single(1).into()).is_err());
         assert!(p.names().is_empty());
+    }
+
+    #[test]
+    fn scenes_are_stored_with_their_single_and_go_with_it() {
+        let p = scratch("scenes");
+        let state = |v: u16| FilterState::of(&single(v));
+        let scenes = Morph {
+            one: state(7),
+            two: state(200),
+        };
+        let with = |v, morph| Single {
+            words: single(v),
+            morph,
+        };
+        p.import_file("Set.syx", &presets(0, 3, 0));
+        let id = p.id("Set");
+        let stored = |slot| p.load().banks[0].presets.single(slot).unwrap();
+        p.store(id, 1, &with(1, Some(scenes))).unwrap();
+        assert_eq!(stored(1), with(1, Some(scenes)));
+        assert_eq!(stored(2), with(2, None));
+        p.store(id, 1, &with(9, None)).unwrap();
+        assert_eq!(stored(1), with(9, None), "none left of the one before");
+
+        // The same patch with other scenes is another patch.
+        let singles = [with(5, None), with(5, Some(scenes)), with(5, Some(scenes))];
+        let shown = singles.map(|s| p.keep_single(&s).show.unwrap().1);
+        assert_eq!(shown, [0, 1, 1]);
+        let file = encode_single_patch_sysex(&singles[1]);
+        let known = p.import(&[p.file("a.syx", &file)]);
+        assert_eq!(known.summary(), "1 PATCH ALREADY HERE");
     }
 
     #[test]

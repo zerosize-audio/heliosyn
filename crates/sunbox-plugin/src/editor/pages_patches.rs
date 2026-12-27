@@ -20,6 +20,7 @@ use crate::editor::{DialogKind, EditorUi, body};
 use crate::engine::Control;
 use crate::init_patch;
 use crate::patch_model::{MultiPatch, OUTPUT_LABELS};
+use crate::scenes::Single;
 
 /// Rows of a list, and the patches of a page in two columns of them.
 const ROWS: usize = 12;
@@ -352,7 +353,12 @@ impl EditorUi {
                 .reference_words
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            self.apply_imported_patch_words(&words, setter);
+            let morph = *self
+                .shared
+                .reference_morph
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.apply_imported_patch(&Single { words, morph }, setter);
             self.notice = Some(("REVERTED TO LOADED PRESET".to_owned(), false));
         }
         if init {

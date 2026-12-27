@@ -11,6 +11,7 @@ use zerosize_ui::Step;
 use crate::banks::{self, Bank, Id, Place};
 use crate::editor::EditorUi;
 use crate::engine::Control;
+use crate::scenes::{SavedScenes, Single};
 use crate::settings;
 
 /// The library as `PATCHES` shows it.
@@ -207,7 +208,7 @@ impl EditorUi {
             }
         }
         if let Some(words) = report.edit_buffer {
-            self.apply_imported_patch_words(&words, setter);
+            self.apply_imported_patch(&(*words).into(), setter);
         }
     }
 
@@ -241,40 +242,42 @@ impl EditorUi {
 
     /// Stores the current sound over the Single in `slot` of a bank.
     pub(super) fn store_in_slot(&mut self, id: Id, slot: u8) {
-        let words = self.current_words();
-        match self.shared.place.store(id, slot, &words) {
-            Ok(()) => self.stored(id, slot, &words),
+        let single = self.current_single();
+        match self.shared.place.store(id, slot, &single) {
+            Ok(()) => self.stored(id, slot, &single),
             Err(e) => self.notice = Some((format!("NOT STORED: {e}"), true)),
         }
     }
 
     /// Adds the current sound to the singles.
     pub(super) fn store_as_new(&mut self) {
-        let words = self.current_words();
-        let report = self.shared.place.keep_single(&words);
+        let single = self.current_single();
+        let report = self.shared.place.keep_single(&single);
         match report.show {
-            Some((id, slot)) if !report.failed() => self.stored(id, slot, &words),
+            Some((id, slot)) if !report.failed() => self.stored(id, slot, &single),
             _ => self.notice = Some((report.summary(), true)),
         }
     }
 
-    fn current_words(&self) -> [u16; 64] {
+    /// The current sound, with the filter where MORPH has moved it.
+    pub(super) fn current_single(&self) -> Single {
         let mut patch = self
             .params
             .persisted_patch
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.pack_current_single_words(&mut patch)
+        let words = self.pack_current_single_words(&mut patch);
+        SavedScenes::single(self.shared.playing_scenes(), words)
     }
 
-    /// The library has `words`, the current sound, in `slot` of a bank: the synth loads that.
-    fn stored(&mut self, id: Id, slot: u8, words: &[u16; 64]) {
+    /// The library has `single`, the current sound, in `slot` of a bank: the synth loads that.
+    fn stored(&mut self, id: Id, slot: u8, single: &Single) {
         self.sync_library();
         self.library.show_patch(id, slot);
         self.open(id);
         self.shared.send(Control::StoreSinglePreset {
             slot,
-            words: Box::new(*words),
+            single: Box::new(*single),
         });
         self.params
             .persisted_patch

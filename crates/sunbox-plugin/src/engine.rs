@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_queue::ArrayQueue;
 use rtrb::{Consumer, Producer, RingBuffer};
+use sunbox_core::morph::{Morph, Scene};
 use sunbox_core::{FirmwareImage, SingleEdit, SunboxEngine};
 
 use crate::banks::{Id, Place};
@@ -20,6 +21,7 @@ use crate::params::{EXTRA_PARAM_CC, NUM_CC_PARAMS, PARAM_CC, PARAM_DEFAULTS, Per
 use crate::patch_model::Arpeggiator;
 use crate::resampler::NATIVE_SAMPLE_RATE;
 use crate::saturation::SaturationMeters;
+use crate::scenes::{SavedScenes, Single};
 use crate::settings::Settings;
 
 /// Power-of-two capacity of the lock-free stereo analyzer ring (`~341 ms` @ 48 kHz).
@@ -142,6 +144,7 @@ pub struct RestorePatchPayload {
     pub patch: PersistedPatch,
     pub cc_values: [i32; NUM_CC_PARAMS],
     pub extra_ccs: [(u8, i32); 5],
+    pub scenes: Option<SavedScenes>,
 }
 
 /// Live 256-sample waveform snapshots read directly from the TMS320C25 external Wave Flash
@@ -193,8 +196,10 @@ pub enum Control {
     ProgramChange(u8),
     /// Select any of the 256 Single presets (`0..=255`, Bank A 0..127 / Bank B 128..255).
     SelectSinglePreset(u8),
-    /// Store 64-word Single patch into NVRAM slot `slot` (`0..=255`).
-    StoreSinglePreset { slot: u8, words: Box<[u16; 64]> },
+    /// Store a Single into NVRAM slot `slot` (`0..=255`).
+    StoreSinglePreset { slot: u8, single: Box<Single> },
+    /// Record the filter as a scene for MORPH.
+    RecordScene(Scene),
     /// Load bank `id` of the library, which holds `presets`, into the NVRAM preset slots. The OS
     /// finds it there again whenever it boots.
     OpenBank { id: Id, presets: Box<PresetBank> },
@@ -264,7 +269,13 @@ pub struct Shared {
     pub patch_name: Mutex<String>,
     pub patch_words: Mutex<[u16; 64]>,
     pub reference_words: Mutex<[u16; 64]>,
+    /// The scenes that belong to `reference_words`.
+    pub reference_morph: Mutex<Option<Morph>>,
     pub loaded_preset_words: Mutex<[u16; 64]>,
+    /// The scenes, if there are any, as the project saves them.
+    pub scenes: Arc<Mutex<Option<SavedScenes>>>,
+    /// What the synth last put into `scenes`, which the host may have replaced since.
+    pub(crate) playing_scenes: Mutex<Option<SavedScenes>>,
     pub preset_revision: AtomicU64,
     /// The bank of the library in NVRAM, or the one to put there when the OS boots.
     pub open_bank: Mutex<Option<Id>>,
@@ -306,7 +317,10 @@ impl Shared {
             patch_name: Mutex::new("Init Single".to_owned()),
             patch_words: Mutex::new(init_patch::single()),
             reference_words: Mutex::new(init_patch::single()),
+            reference_morph: Mutex::new(None),
             loaded_preset_words: Mutex::new(init_patch::single()),
+            scenes: Arc::default(),
+            playing_scenes: Mutex::new(None),
             preset_revision: AtomicU64::new(0),
             open_bank: Mutex::new(None),
             place,
@@ -349,6 +363,35 @@ impl Shared {
             && let Some(t) = guard.as_ref()
         {
             t.unpark();
+        }
+    }
+
+    /// The scenes that the synth has.
+    #[must_use]
+    pub fn playing_scenes(&self) -> Option<SavedScenes> {
+        *self
+            .playing_scenes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn refer_to_morph(&self, morph: Option<Morph>) {
+        *self
+            .reference_morph
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = morph;
+    }
+
+    /// Makes the project save the scenes of the synth when they, or the filter between them, change.
+    fn follow_scenes(&self, engine: &SunboxEngine) {
+        let scenes = scenes_of(engine);
+        let mut playing = self
+            .playing_scenes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *playing != scenes {
+            *playing = scenes;
+            *self.scenes.lock().unwrap_or_else(PoisonError::into_inner) = scenes;
         }
     }
 
@@ -522,7 +565,10 @@ fn worker_loop(
                             if settings.midi_channel == 0 || settings.midi_channel == ch_1based {
                                 let remapped = [status & 0xF0, bytes[1], bytes[2]];
                                 match remapped[0] {
-                                    0xB0 => loaded_cc.forget(bytes[1]),
+                                    0xB0 => {
+                                        loaded_cc.forget(bytes[1]);
+                                        loaded_cc.follow_morph(bytes[1], &engine);
+                                    }
                                     0xC0 => {
                                         loaded_cc = LoadedCcs::default();
                                         engine.restore_preset0();
@@ -550,6 +596,7 @@ fn worker_loop(
                     if loaded_cc.is_echo(cc, value) {
                         continue;
                     }
+                    loaded_cc.follow_morph(cc, &engine);
                     engine.control_change(0, cc, value);
                     shared.midi_rx_count.fetch_add(1, Ordering::Relaxed);
                 }
@@ -558,8 +605,12 @@ fn worker_loop(
                         if engine.edit_single(&edit) {
                             loaded_cc.track_waves(&edit);
                         } else {
-                            loaded_cc.track(edit.words());
-                            engine.send_sysex_single_patch_live(0, edit.words());
+                            // MORPH moved the filter without its knobs.
+                            let scenes = scenes_of(&engine);
+                            let Single { words, morph } =
+                                SavedScenes::single(scenes, *edit.words());
+                            loaded_cc.track(&words);
+                            engine.send_sysex_single_patch_live(0, &words, morph);
                             shared.sysex_tx_count.fetch_add(1, Ordering::Relaxed);
                         }
                         *shared
@@ -585,14 +636,18 @@ fn worker_loop(
                         load_preset_bank(&mut engine, shared, &presets);
                     }
                 }
-                Control::StoreSinglePreset { slot, words } => {
+                Control::RecordScene(scene) => engine.record_scene(scene),
+                Control::StoreSinglePreset { slot, single } => {
+                    let Single { words, morph } = *single;
                     loaded_cc.track(&words);
                     engine.store_single_preset_words(slot, &words);
+                    engine.set_preset_morph(slot, morph);
+                    shared.refer_to_morph(morph);
                     shared.program_index.store(slot, Ordering::Relaxed);
                     *shared
                         .reference_words
                         .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = *words;
+                        .unwrap_or_else(PoisonError::into_inner) = words;
                     let (ref_cc, ref_extra) = extract_ccs_from_words(&words);
                     *shared
                         .stored_cc
@@ -603,8 +658,16 @@ fn worker_loop(
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner) = ref_extra;
                     if engine.is_booted() {
-                        engine.send_sysex_single_patch_live(0, &words);
+                        engine.send_sysex_single_patch_live(0, &words, morph);
                         shared.sysex_tx_count.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if morph.is_some() {
+                        // The knobs follow the filter to where MORPH had moved it.
+                        *shared
+                            .loaded_preset_words
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) = words;
+                        shared.preset_revision.fetch_add(1, Ordering::Release);
                     }
                 }
                 Control::SetMultiMode {
@@ -669,9 +732,10 @@ fn worker_loop(
                     let init_w = init_patch::single();
                     loaded_cc.track(&init_w);
                     if engine.is_booted() {
-                        engine.send_sysex_single_patch_live(0, &init_w);
+                        engine.send_sysex_single_patch_live(0, &init_w, None);
                         shared.sysex_tx_count.fetch_add(1, Ordering::Relaxed);
                     }
+                    shared.refer_to_morph(None);
                     shared.program_index.store(0, Ordering::Relaxed);
                     *shared
                         .stored_cc
@@ -712,6 +776,7 @@ fn worker_loop(
                         patch,
                         cc_values,
                         extra_ccs,
+                        scenes,
                     } = *boxed;
                     if let Some(id) = patch.bank {
                         restore_bank(&mut engine, shared, id);
@@ -723,6 +788,7 @@ fn worker_loop(
                             &patch,
                             &cc_values,
                             &extra_ccs,
+                            scenes,
                         );
                         loaded_cc.track(&words);
                     }
@@ -780,6 +846,10 @@ fn worker_loop(
                     }
                 }
             }
+        }
+
+        if engine.is_booted() {
+            shared.follow_scenes(&engine);
         }
 
         // 2. Render audio while ring fill is below target lead (atomic stereo-chunk publish).
@@ -906,6 +976,16 @@ impl LoadedCcs {
             .is_some_and(|known| std::mem::replace(known, value) == value)
     }
 
+    /// Stops tracking the filter when `cc` is MORPH and moves it.
+    fn follow_morph(&mut self, cc: u8, engine: &SunboxEngine) {
+        const FILTER: [u8; 10] = [14, 15, 44, 45, 46, 52, 55, 56, 57, 58];
+        if cc == 61 && engine.morph().is_some() {
+            for cc in FILTER {
+                self.forget(cc);
+            }
+        }
+    }
+
     /// Stops tracking `cc` after an external controller moved it.
     fn forget(&mut self, cc: u8) {
         self.0[usize::from(cc & 0x7F)] = None;
@@ -929,11 +1009,18 @@ fn restore_bank(engine: &mut SunboxEngine, shared: &Shared, id: Id) {
     }
 }
 
+/// The scenes for the project, if any are recorded.
+fn scenes_of(engine: &SunboxEngine) -> Option<SavedScenes> {
+    let morph = engine.morph()?;
+    Some(SavedScenes::new(morph, engine.filter_state()))
+}
+
 /// Fills the emulated NVRAM slots with `bank`; slots it does not have get initial presets.
 fn load_preset_bank(engine: &mut SunboxEngine, shared: &Shared, bank: &PresetBank) {
     let singles = bank.singles.iter().copied();
     for (slot, words) in (0u8..=255).zip(singles.chain(repeat(init_patch::single()))) {
         engine.store_single_preset_words(slot, &words);
+        engine.set_preset_morph(slot, bank.morphs.get(&slot).copied());
     }
     let multis = bank.multis.iter().copied();
     for (slot, words) in (0u8..128).zip(multis.chain(repeat(init_patch::multi()))) {
@@ -997,6 +1084,7 @@ fn boot_firmware_from_path(engine: &mut SunboxEngine, shared: &Arc<Shared>, path
                 .reference_words
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = engine.edit_buffer_words();
+            shared.refer_to_morph(None);
             *shared
                 .patch_name
                 .lock()
@@ -1108,6 +1196,7 @@ fn select_single_preset(engine: &mut SunboxEngine, shared: &Arc<Shared>, slot: u
         engine.select_single_preset_live(0, slot);
         shared.midi_rx_count.fetch_add(1, Ordering::Relaxed);
     }
+    shared.refer_to_morph(engine.morph());
     shared.program_index.store(slot, Ordering::Relaxed);
     let (ref_cc, ref_extra) = extract_ccs_from_words(&words);
     *shared
@@ -1170,14 +1259,17 @@ fn apply_persisted_patch(
     patch: &PersistedPatch,
     cc_values: &[i32; NUM_CC_PARAMS],
     extra_ccs: &[(u8, i32); 5],
+    scenes: Option<SavedScenes>,
 ) -> [u16; 64] {
     // 1. Load all 64 packed Single patch words through the firmware's real `Load Single` (`0x48E5`)
     //    via NVRAM + MIDI Program Change 0 (`0xC0 0x00`), updating every CV, latch, RCO, LFO,
     //    routing slot, and deep parameter cleanly in one atomic pass.
     let mut packed_patch = patch.clone();
     let extra_vals = extra_ccs.map(|(_, v)| v);
-    let words = packed_patch.pack_words(cc_values, &extra_vals);
-    engine.send_sysex_single_patch_live(0, &words);
+    let knobs = packed_patch.pack_words(cc_values, &extra_vals);
+    let Single { words, morph } = SavedScenes::single(scenes, knobs);
+    engine.send_sysex_single_patch_live(0, &words, morph);
+    shared.refer_to_morph(morph);
     shared.sysex_tx_count.fetch_add(1, Ordering::Relaxed);
 
     // 2. Sync the 2 global (non-patch) CCs: Master Volume (CC 7) and External Input Level (CC 13).
@@ -1295,6 +1387,7 @@ mod tests {
                 patch,
                 cc_values: ccs,
                 extra_ccs: [(40, 0), (41, 0), (42, 0), (43, 0), (10, 0)],
+                scenes: None,
             })));
         worker
             .shared
@@ -1633,6 +1726,7 @@ mod tests {
         let mut bank = PresetBank {
             singles: vec![init_patch::single(); 256],
             multis: vec![init_patch::multi(); 128],
+            ..PresetBank::default()
         };
         for (i, words) in bank.singles.iter_mut().enumerate() {
             words[0x13] = (i as u16) | 1; // odd cutoff: not reachable with a 7-bit CC
@@ -1670,9 +1764,13 @@ mod tests {
         // A bank with fewer presets leaves none of the last one behind.
         let short = PresetBank {
             singles: vec![bank.singles[7]],
-            multis: Vec::new(),
+            ..PresetBank::default()
         };
-        let other = library.keep_single(&short.singles[0]).show.unwrap().0;
+        let other = library
+            .keep_single(&short.singles[0].into())
+            .show
+            .unwrap()
+            .0;
         worker.shared.send(Control::OpenBank {
             id: other,
             presets: Box::new(short),
@@ -1693,6 +1791,7 @@ mod tests {
             patch,
             cc_values: PARAM_DEFAULTS,
             extra_ccs: EXTRA_PARAM_CC.map(|cc| (cc, 0)),
+            scenes: None,
         };
         worker
             .shared
@@ -1712,6 +1811,91 @@ mod tests {
         assert_eq!(run_and_read_patch(&mut worker), bank.singles[200]);
         drop(worker);
         std::fs::remove_dir_all(library.data).unwrap();
+    }
+
+    #[test]
+    fn scenes_are_saved_with_the_project_and_the_preset() {
+        let library = Place {
+            data: std::env::temp_dir().join(format!("sunbox-scenes-{}", std::process::id())),
+            old_bank: None,
+        };
+        let Some(mut worker) = boot_worker(Settings::default(), library.clone()) else {
+            eprintln!("skipping scene test: no local SUNOS_202.MID");
+            return;
+        };
+        let cutoff = |scenes: Option<SavedScenes>| {
+            let scenes = scenes.expect("scenes");
+            let morph = scenes.morph();
+            [morph.one, morph.two, scenes.now()].map(|state| state.cutoff())
+        };
+        let saved = |worker: &EngineWorker| *worker.shared.scenes.lock().unwrap();
+        run_and_read_patch(&mut worker);
+        assert_eq!(saved(&worker), None, "none in a new project");
+
+        // Two scenes, and MORPH near the middle.
+        worker.shared.send_cc_rt(14, 20);
+        run_and_read_patch(&mut worker);
+        worker.shared.send(Control::RecordScene(Scene::One));
+        run_and_read_patch(&mut worker);
+        worker.shared.send_cc_rt(14, 100);
+        run_and_read_patch(&mut worker);
+        worker.shared.send(Control::RecordScene(Scene::Two));
+        run_and_read_patch(&mut worker);
+        assert_eq!(cutoff(saved(&worker)), [40, 200, 200], "MORPH stays");
+        worker.shared.send_cc_rt(61, 64);
+        run_and_read_patch(&mut worker);
+        let project = saved(&worker);
+        let [one, two, now] = cutoff(project);
+        assert_eq!([one, two], [40, 200]);
+        assert!((110..=130).contains(&now), "halfway, not {now}");
+        assert_eq!(worker.shared.playing_scenes(), project);
+
+        // STORE keeps them with the preset, and the knobs go where the filter is.
+        let single = SavedScenes::single(project, *worker.shared.patch_words.lock().unwrap());
+        let revision = worker.shared.preset_revision.load(Ordering::Acquire);
+        worker.shared.send(Control::StoreSinglePreset {
+            slot: 9,
+            single: Box::new(single),
+        });
+        let words = run_and_read_patch(&mut worker);
+        assert_eq!(words[0x13] & 0xFF, u16::from(now));
+        assert_eq!(saved(&worker), project);
+        assert!(worker.shared.preset_revision.load(Ordering::Acquire) > revision);
+        worker.shared.send(Control::SelectSinglePreset(3));
+        run_and_read_patch(&mut worker);
+        assert_eq!(saved(&worker), None, "another preset has none");
+        worker.shared.send(Control::SelectSinglePreset(9));
+        echo_params(&mut worker, &single.words);
+        run_and_read_patch(&mut worker);
+        assert_eq!(saved(&worker), project);
+        assert_eq!(*worker.shared.reference_morph.lock().unwrap(), single.morph);
+        // The OS stops MORPH 2/256 short of Scene 2.
+        worker.shared.send_cc_rt(61, 127);
+        run_and_read_patch(&mut worker);
+        assert_eq!(cutoff(saved(&worker)), [40, 200, 198]);
+
+        // Another instance opens the project; MORPH works there at once.
+        drop(worker);
+        let mut worker = boot_worker(Settings::default(), library.clone()).unwrap();
+        worker
+            .shared
+            .send(Control::RestorePatch(Box::new(RestorePatchPayload {
+                patch: PersistedPatch::default(),
+                cc_values: PARAM_DEFAULTS,
+                extra_ccs: EXTRA_PARAM_CC.map(|cc| (cc, 0)),
+                scenes: project,
+            })));
+        run_and_read_patch(&mut worker);
+        assert_eq!(saved(&worker), project);
+        worker.shared.send_cc_rt(61, 127);
+        run_and_read_patch(&mut worker);
+        assert_eq!(cutoff(saved(&worker)), [40, 200, 198]);
+
+        worker.shared.send(Control::InitPatch);
+        run_and_read_patch(&mut worker);
+        assert_eq!(saved(&worker), None);
+        drop(worker);
+        let _ = std::fs::remove_dir_all(library.data);
     }
 
     #[test]

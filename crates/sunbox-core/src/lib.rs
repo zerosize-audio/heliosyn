@@ -31,6 +31,7 @@ pub mod cc0_rom;
 pub mod engine;
 pub mod lfo;
 pub mod loader;
+pub mod morph;
 pub mod pic17c44;
 pub mod tms320c25;
 mod vcf;

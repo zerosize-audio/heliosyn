@@ -15,6 +15,7 @@ pub mod patch_model;
 pub mod resampler;
 pub mod saturation;
 pub mod scale;
+pub mod scenes;
 pub mod settings;
 pub mod value_entry;
 pub mod wav_rom;
@@ -31,6 +32,7 @@ use crate::engine::{Control, EngineWorker, RestorePatchPayload, Shared};
 use crate::params::{NUM_CC_PARAMS, PARAM_CC, PersistedPatch, SunboxParams};
 use crate::resampler::CubicHermiteResampler;
 use crate::saturation::Saturation;
+use crate::scenes::SavedScenes;
 
 /// Light-orange colorway for Sunbox:
 /// - Warm light-orange faceplate (`#F5C28A`), inspired by the light-orange accents on the hardware
@@ -60,8 +62,13 @@ impl HostState {
     /// What the synth has to load, if the saved state is not the one it took over last.
     ///
     /// Settings that came over MIDI are not in the saved state, so an unchanged one must not be
-    /// loaded over them when the host only changes its sample rate or buffer size.
-    fn newly_loaded(&mut self, params: &SunboxParams) -> Option<RestorePatchPayload> {
+    /// loaded over them when the host only changes its sample rate or buffer size. The scenes in it
+    /// follow the synth, which has those `playing`.
+    fn newly_loaded(
+        &mut self,
+        params: &SunboxParams,
+        playing: Option<SavedScenes>,
+    ) -> Option<RestorePatchPayload> {
         let patch = {
             let mut patch = params
                 .persisted_patch
@@ -74,7 +81,8 @@ impl HostState {
         let cc_values = params.snapshot_cc_values();
         let extra_ccs = params.extra_cc_params().map(|(cc, p)| (cc, p.value()));
         let state = (patch.clone(), cc_values, extra_ccs.map(|(_, v)| v));
-        if self.0.as_ref() == Some(&state) {
+        let scenes = *params.scenes.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.0.as_ref() == Some(&state) && scenes == playing {
             return None;
         }
         self.0 = Some(state);
@@ -82,6 +90,7 @@ impl HostState {
             patch,
             cc_values,
             extra_ccs,
+            scenes,
         })
     }
 }
@@ -90,9 +99,12 @@ impl Default for SunboxPlugin {
     fn default() -> Self {
         let loaded_settings = settings::load();
         init_patch::load(&loaded_settings);
-        let params = Arc::new(SunboxParams::default());
         let library = banks::Place::of_user(&loaded_settings);
         let worker = EngineWorker::spawn(loaded_settings, library);
+        let params = Arc::new(SunboxParams {
+            scenes: Arc::clone(&worker.shared.scenes),
+            ..SunboxParams::default()
+        });
         let last_cc_values = params.snapshot_cc_values();
         let last_extra_cc = params.extra_cc_params().map(|(_, p)| p.value());
         Self {
@@ -169,6 +181,12 @@ impl Plugin for SunboxPlugin {
         self.params.clone()
     }
 
+    fn filter_state(state: &mut PluginState) {
+        // States saved without scenes have none, not those that are there.
+        let none = || "null".to_owned();
+        state.fields.entry("scenes".to_owned()).or_insert_with(none);
+    }
+
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         editor::create(self.params.clone(), self.shared())
     }
@@ -209,7 +227,8 @@ impl Plugin for SunboxPlugin {
         }
 
         // Hosts may hand over a saved state only after the first `initialize`, which then runs again.
-        if let Some(state) = self.host_state.newly_loaded(&self.params) {
+        let playing = self.worker.shared.playing_scenes();
+        if let Some(state) = self.host_state.newly_loaded(&self.params, playing) {
             self.last_cc_values = state.cc_values;
             self.last_extra_cc = state.extra_ccs.map(|(_, v)| v);
             self.worker
@@ -386,6 +405,8 @@ fn midi_message<S>(event: &NoteEvent<S>) -> Option<([u8; 3], u8)> {
 
 #[cfg(test)]
 mod tests {
+    use sunbox_core::morph::{FilterState, Morph};
+
     use super::*;
 
     #[test]
@@ -432,12 +453,50 @@ mod tests {
     fn a_state_loaded_after_the_first_initialize_reaches_the_synth() {
         let params = SunboxParams::default();
         let mut host_state = HostState::default();
-        assert!(host_state.newly_loaded(&params).is_some(), "a new instance");
-        assert!(host_state.newly_loaded(&params).is_none(), "unchanged");
+        assert!(
+            host_state.newly_loaded(&params, None).is_some(),
+            "a new instance"
+        );
+        assert!(
+            host_state.newly_loaded(&params, None).is_none(),
+            "unchanged"
+        );
         params.persisted_patch.lock().unwrap().routing_slots[0] = [4, 0, 1, 1];
-        let loaded = host_state.newly_loaded(&params).expect("a saved state");
+        let loaded = host_state
+            .newly_loaded(&params, None)
+            .expect("a saved state");
         assert_eq!(loaded.patch.routing_slots[0], [4, 0, 1, 1]);
-        assert!(host_state.newly_loaded(&params).is_none(), "only once");
+        assert!(
+            host_state.newly_loaded(&params, None).is_none(),
+            "only once"
+        );
+
+        // Scenes in the state are new unless the synth plays them.
+        let state = FilterState::from_bytes([9; 11]);
+        let scenes = Some(SavedScenes::new(Morph::default(), state));
+        *params.scenes.lock().unwrap() = scenes;
+        let loaded = host_state.newly_loaded(&params, None).expect("scenes");
+        assert_eq!(loaded.scenes, scenes);
+        assert!(host_state.newly_loaded(&params, scenes).is_none());
+    }
+
+    #[test]
+    fn a_state_from_before_the_scenes_clears_them() {
+        let mut state = PluginState {
+            version: "0.1.10".to_owned(),
+            params: std::collections::BTreeMap::new(),
+            fields: std::collections::BTreeMap::new(),
+        };
+        SunboxPlugin::filter_state(&mut state);
+        let params = SunboxParams::default();
+        let filter = FilterState::from_bytes([9; 11]);
+        let scenes = SavedScenes::new(Morph::default(), filter);
+        *params.scenes.lock().unwrap() = Some(scenes);
+        let saved = params.serialize_fields();
+        params.deserialize_fields(&state.fields);
+        assert_eq!(*params.scenes.lock().unwrap(), None);
+        params.deserialize_fields(&saved);
+        assert_eq!(*params.scenes.lock().unwrap(), Some(scenes));
     }
 
     #[test]

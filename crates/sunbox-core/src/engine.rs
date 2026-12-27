@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::bus::SunboxBus;
 use crate::loader::FirmwareImage;
+use crate::morph::{Due, FilterState, Morph, Scene, Tracker};
 use crate::pic17c44::{PIC_FCYC_HZ, Pic17c44};
 use crate::tms320c25::RCO_NATIVE_RATE_HZ;
 use crate::voice::{AnalogVoice, FAST_STEPS, Feed, FilterBank, TanhAdaa};
@@ -203,6 +204,10 @@ pub struct SunboxEngine {
     live_single: [u16; 64],
     /// What [`Self::edit_single`] still has to hand to the firmware.
     pending_edit: Option<SingleEdit>,
+    /// The filter of the current Single and its scenes.
+    filter: Tracker,
+    /// The scenes recorded for each Single slot, which its NVRAM has no room for.
+    preset_morphs: Box<[Option<Morph>; 256]>,
     arpeggiator: Option<Arpeggiator>,
     /// Whether the firmware still has to take over [`Self::arpeggiator`].
     arpeggiator_due: bool,
@@ -233,6 +238,8 @@ impl SunboxEngine {
             preset0: [0; 64],
             live_single: [0; 64],
             pending_edit: None,
+            filter: Tracker::default(),
+            preset_morphs: Box::new([None; 256]),
             arpeggiator: None,
             arpeggiator_due: false,
         };
@@ -376,12 +383,42 @@ impl SunboxEngine {
         out
     }
 
-    /// Stores a 64-word Single preset into battery-backed NVRAM slot `slot` (`0..=255`).
+    /// Stores a 64-word Single preset into battery-backed NVRAM slot `slot` (`0..=255`), without
+    /// scenes ([`Self::set_preset_morph`]).
     pub fn store_single_preset_words(&mut self, slot: u8, words: &[u16; 64]) {
         if slot == 0 {
             self.preset0 = *words;
         }
+        self.preset_morphs[usize::from(slot)] = None;
         self.write_nvram_single(slot, words);
+    }
+
+    /// Keeps the scenes of the Single in `slot`, which come back whenever it is loaded.
+    pub fn set_preset_morph(&mut self, slot: u8, morph: Option<Morph>) {
+        self.preset_morphs[usize::from(slot)] = morph;
+    }
+
+    /// The filter as it is set, without what velocity adds.
+    #[must_use]
+    pub const fn filter_state(&self) -> FilterState {
+        self.filter.now
+    }
+
+    /// The scenes of the current Single, if MORPH changes anything.
+    #[must_use]
+    pub fn morph(&self) -> Option<Morph> {
+        Some(self.filter.morph).filter(Morph::is_recorded)
+    }
+
+    /// Records the filter as a scene, as the Scene buttons do. Only Single mode has them.
+    pub fn record_scene(&mut self, scene: Scene) {
+        if !self.is_multi() {
+            self.filter.record(scene);
+        }
+    }
+
+    const fn is_multi(&self) -> bool {
+        self.cpu.gpr[0][0x22 - 0x20] & 0x01 != 0
     }
 
     /// Stores a 34-word Multi preset into battery-backed NVRAM slot `slot` (`0..=127`).
@@ -424,6 +461,8 @@ impl SunboxEngine {
             self.cpu.gpr[0][0x58 - 0x20] &= !0x80;
         }
         self.program_change(ch, slot & 0x7F);
+        self.filter
+            .load(&self.live_single, self.preset_morphs[usize::from(slot)]);
     }
 
     /// Loads `words` through NVRAM slot 0 (`0x8500..=0x853F`; the stored preset 0 is kept) and sends a
@@ -431,13 +470,21 @@ impl SunboxEngine {
     /// unmodified OS v2.02 executes `0x48E5` (`Load Single`) in `< 1 ms` — unpacking all 64
     /// words into PIC RAM, TMS320C25 DSP, LFOs, and all 8 analog voice cards without triggering
     /// the 320 ms `F7` full-OS FRAM checksum stall (`0x0A09`) or erasing Wave Flash!
-    pub fn send_sysex_single_patch_live(&mut self, ch: u8, words: &[u16; 64]) {
+    ///
+    /// `morph` are the scenes recorded for the patch.
+    pub fn send_sysex_single_patch_live(
+        &mut self,
+        ch: u8,
+        words: &[u16; 64],
+        morph: Option<Morph>,
+    ) {
         // Ensure Single mode (0x22<0> = 0) and Bank A (0x58<7> = 0) so PC 0 loads 0x8500..0x853F.
         self.cpu.gpr[0][0x22 - 0x20] &= !0x01;
         self.cpu.gpr[0][0x58 - 0x20] &= !0x80;
         self.live_single = *words;
         self.write_nvram_single(0, words);
         self.program_change(ch, 0);
+        self.filter.load(words, morph);
     }
 
     /// Makes `edit` the way the front panel does: sets the registers of the settings and calls the
@@ -448,11 +495,11 @@ impl SunboxEngine {
     /// Change sent before that replaces it. Returns `false`, and does nothing, if the patch has to
     /// be loaded: in Multi mode, and for the levels that velocity modulates, which have CCs.
     pub fn edit_single(&mut self, edit: &SingleEdit) -> bool {
-        let is_multi = self.cpu.gpr[0][0x22 - 0x20] & 0x01 != 0;
-        if is_multi || !edit.is_for_panel() {
+        if self.is_multi() || !edit.is_for_panel() {
             return false;
         }
         edit.apply_to(&mut self.live_single);
+        self.filter.edit(edit.words[0x20], edit.changed[0x20]);
         match &mut self.pending_edit {
             Some(pending) => pending.add(edit),
             none => *none = Some(edit.clone()),
@@ -546,17 +593,73 @@ impl SunboxEngine {
             if self.cpu.pc == MAIN_LOOP && !load_due && self.cpu.pending_midi_rx() == 0 {
                 if let Some(edit) = self.pending_edit.take() {
                     self.make_edit(&edit);
+                    // The rest waits until the OS is through with it.
+                    self.cpu.run_cycles(end - self.cpu.cycles, &mut self.bus);
+                    return;
                 }
                 if take(&mut self.arpeggiator_due)
                     && let Some(arpeggiator) = self.arpeggiator
                 {
                     self.apply_arpeggiator(arpeggiator);
                 }
+                self.hand_over_morph();
                 self.cpu.run_cycles(end - self.cpu.cycles, &mut self.bus);
                 return;
             }
             self.cpu.step(&mut self.bus);
         }
+    }
+
+    /// Gives the OS the scenes and has it move there, and then what was changed since.
+    fn hand_over_morph(&mut self) {
+        /// Moves the filter to the position in RAM `0x51`.
+        const MOVE: u16 = 0x5050;
+        /// Sends the switches of the voices on.
+        const SWITCH: u16 = 0x691D;
+        const ONE: [usize; FilterState::BYTES] = [
+            0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0xC8, 0xC9, 0xCA, 0xCB,
+        ];
+        const TWO: [usize; FilterState::BYTES] = [
+            0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9D, 0x9E, 0xCC, 0xCD, 0xCE, 0xCF,
+        ];
+
+        if self.is_multi() {
+            return;
+        }
+        let Tracker {
+            now,
+            morph,
+            position,
+            due,
+        } = self.filter;
+        if take(&mut self.filter.due.scenes) {
+            for (registers, state) in [(ONE, morph.one), (TWO, morph.two)] {
+                for (register, byte) in registers.into_iter().zip(state.to_bytes()) {
+                    self.cpu.gpr[0][register - 0x20] = byte;
+                }
+            }
+        }
+        if take(&mut self.filter.due.position) {
+            self.cpu.gpr[0][0x51 - 0x20] = position;
+            self.cpu.call(MOVE);
+            return;
+        }
+        if due.levels {
+            for (channel, level) in self.filter.changed_levels() {
+                for voice in 0..8 {
+                    let word = &mut self.bus.sram[0x0200 + 0x20 * voice + channel];
+                    *word = *word & 0xFF00 | u16::from(level);
+                }
+            }
+        }
+        if due.switches {
+            let [.., switches] = now.to_bytes();
+            let latches = &mut self.cpu.gpr[1];
+            latches[0x43 - 0x20] = latches[0x43 - 0x20] & 0xE0 | switches;
+            latches[0x4A - 0x20] |= 0x70; // no pole fades
+            self.cpu.call(SWITCH);
+        }
+        self.filter.due = Due::default();
     }
 
     fn make_edit(&mut self, edit: &SingleEdit) {
@@ -571,7 +674,8 @@ impl SunboxEngine {
                 if let Some((bank, addr)) = register
                     && changed != 0
                 {
-                    self.cpu.gpr[bank][addr - 0x20] = byte;
+                    let register = &mut self.cpu.gpr[bank][addr - 0x20];
+                    *register = *register & !changed | byte & changed;
                 }
             }
         }
@@ -604,7 +708,8 @@ impl SunboxEngine {
             self.program_change(ch, m);
         } else {
             let words = self.live_single;
-            self.send_sysex_single_patch_live(ch, &words);
+            let morph = self.morph();
+            self.send_sysex_single_patch_live(ch, &words, morph);
         }
     }
 
@@ -634,6 +739,8 @@ impl SunboxEngine {
         self.bus.seed_factory_nvram();
         self.preset0.copy_from_slice(&self.bus.sram[0x0500..0x0540]);
         self.live_single = self.preset0;
+        self.filter.load(&self.live_single, None);
+        self.preset_morphs.fill(None);
         self.bus.dsp = crate::tms320c25::Tms320c25::new();
         self.bus.lfo = crate::lfo::LfoCoProc::new();
         self.bus.lcd = crate::bus::Hd44780Lcd::default();
@@ -706,6 +813,18 @@ impl SunboxEngine {
     /// Sends raw MIDI bytes (Note On/Off, CC, Program Change, Pitch Bend, SysEx, Clock)
     /// into the PIC17C44 hardware USART RX FIFO at 31,250 bps.
     pub fn send_midi(&mut self, bytes: &[u8]) {
+        match *bytes {
+            [0xB0..=0xBF, cc, value] if !self.is_multi() => {
+                self.filter.control_change(cc, value & 0x7F);
+            }
+            [0xC0..=0xCF, program] if !self.is_multi() => {
+                let slot = self.cpu.gpr[0][0x58 - 0x20] & 0x80 | program & 0x7F;
+                let words = self.preset_words(slot);
+                self.filter
+                    .load(&words, self.preset_morphs[usize::from(slot)]);
+            }
+            _ => {}
+        }
         self.cpu.enqueue_midi(bytes);
     }
 
@@ -803,7 +922,7 @@ impl SunboxEngine {
             let cyc_todo = self.pic_cyc_acc as u64;
             if cyc_todo > 0 {
                 self.pic_cyc_acc -= cyc_todo as f64;
-                if self.pending_edit.is_none() && !self.arpeggiator_due {
+                if self.pending_edit.is_none() && !self.arpeggiator_due && !self.filter.due.any() {
                     self.cpu.run_cycles(cyc_todo, &mut self.bus);
                 } else {
                     self.run_cycles_and_hand_over(cyc_todo);
@@ -836,10 +955,13 @@ impl SunboxEngine {
                 lfo,
                 ..
             } = &mut self.bus;
+            // The voltage by which the OS morphs the switches of the poles (`0x5059..=0x5060`).
+            let near_one = self.filter.morph.is_recorded() && self.cpu.pw1dch < 0x20;
             let (sum_l, sum_r) =
                 AnalogVoice::step_all(voices, filters, active_voice_mask, |v| Feed {
                     rco: [rco[2 * v], rco[2 * v + 1]],
                     lfo: lfo.voice_outputs(v).into(),
+                    near_one,
                 });
 
             // 5. Analog Master Output Stage (Smoothed Master Vol `0x8002` ch 8 + 5 Hz DC block + ADAA1 bus glue).

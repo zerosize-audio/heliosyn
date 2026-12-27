@@ -1,12 +1,13 @@
-//! `FILTER` tab: 4-Pole Morphable X-Pole Analog Filter (`CUTOF`, `RESON`, `MORPH A/B`,
+//! `FILTER` tab: 4-Pole Morphable X-Pole Analog Filter (`CUTOF`, `RESON`, `MORPH` and its scenes,
 //! `FEAMT`, `KYTRC`, `POLE 1..4` cutoff offsets, `POLE 1..4 LP/HP` switches, `2/4-POLE` slope,
 //! and an accurate cascaded 4-pole transfer-function magnitude `DotGraph` with cutoff marker).
 
 use std::sync::PoisonError;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Rect, Ui, pos2, vec2};
-use zerosize_ui::{Capsule, DotGraph, KnobSize, Label, Segment, Type, metrics, rule};
+use nih_plug::prelude::{IntParam, ParamSetter};
+use nih_plug_egui::egui::{Pos2, Rect, Ui, pos2, vec2};
+use sunbox_core::morph::Scene;
+use zerosize_ui::{Button, Capsule, DotGraph, KnobSize, Label, Segment, Type, metrics, rule};
 
 use crate::editor::EditorUi;
 use crate::editor::widgets::at;
@@ -32,6 +33,13 @@ impl EditorUi {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let mut patch_changed = false;
+        let is_multi = patch.multi_mode;
+        // Between two scenes the filter is not where its knobs are.
+        let scenes = self.shared.playing_scenes().filter(|_| !is_multi);
+        if let Some(scenes) = &scenes {
+            patch.pole_lp = scenes.now().low_pass();
+            patch.filter_4pole = scenes.now().is_four_pole();
+        }
 
         at(
             ui,
@@ -45,15 +53,23 @@ impl EditorUi {
         );
 
         // Compute true cascaded 4-pole (or 2-pole) LP/HP frequency-response magnitude curve
-        let cut_norm = self.params.cutoff.value() as f32 / 127.0;
-        let res_norm = self.params.resonance.value() as f32 / 127.0;
-        let morph_norm = self.params.morph.value() as f32 / 127.0;
-        let pole_offs = [
-            self.params.pole1.value() as f32 / 127.0,
-            self.params.pole2.value() as f32 / 127.0,
-            self.params.pole3.value() as f32 / 127.0,
-            self.params.pole4.value() as f32 / 127.0,
-        ];
+        let knob = |param: &IntParam| param.value() as f32 / 127.0;
+        let (cut_norm, res_norm, pole_offs) = scenes.map_or_else(
+            || {
+                let p = &self.params;
+                let poles = [&p.pole1, &p.pole2, &p.pole3, &p.pole4].map(knob);
+                (knob(&p.cutoff), knob(&p.resonance), poles)
+            },
+            |scenes| {
+                let now = scenes.now();
+                let level = |level: u8| f32::from(level) / 255.0;
+                (
+                    level(now.cutoff()),
+                    level(now.resonance()),
+                    now.poles().map(level),
+                )
+            },
+        );
         let pole_lp = patch.pole_lp;
         let four_pole = patch.filter_4pole;
         let active_poles = if four_pole { 4 } else { 2 };
@@ -75,8 +91,7 @@ impl EditorUi {
                 let mut y0_re = 0.0_f32;
                 let mut y0_im = 0.0_f32;
                 for p in 0..active_poles {
-                    // Morph spreads pole offsets smoothly toward Scene B
-                    let off_oct = (pole_offs[p] - 0.5) * (1.2 + morph_norm * 1.4);
+                    let off_oct = (pole_offs[p] - 0.5) * 1.2;
                     let fp = (fc_master_hz * 2.0_f32.powf(off_oct)).clamp(18.0, 22_000.0);
                     let w = f_hz / fp;
                     let denom = 1.0 + w * w;
@@ -198,20 +213,15 @@ impl EditorUi {
         }
 
         // Row 1: Main X-Pole Filter Controls (5 Medium knobs)
-        let fmt_morph = |v: i32| {
-            let pct = (v * 100) / 127;
-            if pct == 0 {
-                "SCENE A".to_owned()
-            } else if pct == 100 {
-                "SCENE B".to_owned()
-            } else {
-                format!("{pct}% B")
-            }
+        let fmt_morph = |v: i32| match v {
+            0 => "SCENE 1".to_owned(),
+            127 => "SCENE 2".to_owned(),
+            _ => format!("{}%", v * 100 / 127),
         };
         let row1: [(&str, usize, FmtFn<'_>); 5] = [
             ("CUTOFF", 0, None),
             ("RESONANCE", 1, None),
-            ("MORPH A/B", 2, Some(&fmt_morph)),
+            ("MORPH", 2, Some(&fmt_morph)),
             ("ENV 1 AMT", 3, None),
             ("KEY TRACK", 25, None),
         ];
@@ -238,6 +248,8 @@ impl EditorUi {
                 },
             );
         }
+
+        self.draw_scene_buttons(ui, pos2(x0 + span * 0.5, 610.0), x1, is_multi);
 
         at(
             ui,
@@ -280,5 +292,44 @@ impl EditorUi {
                 },
             );
         }
+    }
+
+    /// The Scene buttons of the panel, under the MORPH knob, and what they are for up to `right`.
+    fn draw_scene_buttons(&mut self, ui: &mut Ui, center: Pos2, right: f32, is_multi: bool) {
+        const SIZE: [f32; 2] = [164.0, 34.0];
+        const GAP: f32 = 12.0;
+
+        let [width, height] = SIZE;
+        let buttons = Rect::from_center_size(center, vec2(2.0 * width + GAP, height));
+        at(ui, buttons, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                for (scene, name) in [(Scene::One, "SCENE 1"), (Scene::Two, "SCENE 2")] {
+                    let label = format!("REC {name}");
+                    let button = Button::new(&label).width(width).height(height);
+                    if ui.add(button).clicked() {
+                        self.notice = Some(if is_multi {
+                            ("SCENES ARE FOR SINGLE MODE".to_owned(), true)
+                        } else {
+                            self.shared.send(Control::RecordScene(scene));
+                            (format!("FILTER RECORDED AS {name}"), false)
+                        });
+                    }
+                }
+            });
+        });
+
+        let hint = if is_multi {
+            "SCENES ARE FOR SINGLE MODE"
+        } else if self.shared.playing_scenes().is_some() {
+            "STORE SAVES BOTH SCENES WITH THE PATCH"
+        } else {
+            "SET THE FILTER, RECORD A SCENE, TURN MORPH"
+        };
+        let left = buttons.right() + 24.0;
+        let area = Rect::from_min_max(pos2(left, center.y - 8.0), pos2(right, center.y + 12.0));
+        at(ui, area, |ui| {
+            ui.add(Label::sub(hint));
+        });
     }
 }

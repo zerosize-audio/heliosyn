@@ -5,12 +5,15 @@
 //! those) are validated by content via `sunbox_core::FirmwareImage::from_bytes`, copied into the
 //! persistent app-support folder, and hot-loaded by the worker thread without restarting the DAW.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use sunbox_core::cc0_rom::{BANK_WORDS, WAVE_BANKS, WaveFlash};
+use sunbox_core::morph::Morph;
 use sunbox_core::{FirmwareImage, sysex_messages};
 
+use crate::scenes::{self, Single};
 use crate::settings::{self, Settings};
 
 /// Canonical filename stored inside the plugin data directory after OS import.
@@ -262,6 +265,8 @@ fn overlay_waveset(file: &[u8], rom: &mut [u8]) -> Result<Vec<usize>, String> {
 pub struct PresetBank {
     pub singles: Vec<[u16; SINGLE_WORDS]>,
     pub multis: Vec<[u16; MULTI_WORDS]>,
+    /// The scenes of the Singles that have some, by slot.
+    pub morphs: BTreeMap<u8, Morph>,
 }
 
 impl PresetBank {
@@ -278,10 +283,42 @@ impl PresetBank {
                 .take(NUM_MULTIS)
                 .copied()
                 .collect(),
+            morphs: BTreeMap::new(),
         }
     }
 
-    /// The bank as one bulk dump, which fills an instrument's memory from slot 1.
+    /// The Single in `slot` with its scenes.
+    #[must_use]
+    pub fn single(&self, slot: u8) -> Option<Single> {
+        Some(Single {
+            words: *self.singles.get(usize::from(slot))?,
+            morph: self.morphs.get(&slot).copied(),
+        })
+    }
+
+    /// Replaces the Single in `slot`. Returns whether there is one.
+    pub fn replace(&mut self, slot: u8, single: &Single) -> bool {
+        let Some(words) = self.singles.get_mut(usize::from(slot)) else {
+            return false;
+        };
+        *words = single.words;
+        match single.morph {
+            Some(morph) => self.morphs.insert(slot, morph),
+            None => self.morphs.remove(&slot),
+        };
+        true
+    }
+
+    /// Adds `single` behind the others and returns its slot, unless all are taken.
+    pub fn push(&mut self, single: &Single) -> Option<u8> {
+        let slot = u8::try_from(self.singles.len()).ok()?;
+        self.singles.push(single.words);
+        self.replace(slot, single);
+        Some(slot)
+    }
+
+    /// The bank as one bulk dump, which fills an instrument's memory from slot 1, and the scenes
+    /// behind it.
     #[must_use]
     pub fn to_sysex(&self) -> Vec<u8> {
         let mut words = self.singles.concat();
@@ -290,7 +327,11 @@ impl PresetBank {
             words.resize(NUM_SINGLES * SINGLE_WORDS, 0);
             words.extend(self.multis.as_flattened());
         }
-        encode_preset_dump(&words)
+        let scenes = self.morphs.iter();
+        let scenes = scenes.flat_map(|(&slot, morph)| scenes::to_sysex(slot, morph));
+        let mut file = encode_preset_dump(&words);
+        file.extend(scenes);
+        file
     }
 
     /// Stores the bank at `path` as a bulk dump SysEx.
@@ -312,10 +353,11 @@ impl PresetBank {
             .into_iter()
             .next()
             .or_else(|| {
-                (!found.singles.is_empty()).then_some(Self {
-                    singles: found.singles,
-                    multis: Vec::new(),
-                })
+                let mut bank = Self::default();
+                for single in &found.singles {
+                    bank.push(single);
+                }
+                (!bank.singles.is_empty()).then_some(bank)
             })
             .ok_or_else(|| "file holds no preset bank".to_owned())
     }
@@ -327,17 +369,19 @@ pub struct PresetFile {
     /// Dumps of two or more presets.
     pub banks: Vec<PresetBank>,
     /// Patches dumped one by one.
-    pub singles: Vec<[u16; SINGLE_WORDS]>,
+    pub singles: Vec<Single>,
     /// A direct write into the edit buffer.
     pub edit_buffer: Option<Box<[u16; SINGLE_WORDS]>>,
 }
 
 /// Encodes a 64-word Single Patch into a canonical synth OS v2.02 Single Preset Bulk Dump
 /// SysEx message (`F0 31 40 66 00 <lo_msb lo_lsb hi_msb hi_lsb × 64> F7`, `0x0AC7..=0x0ACE`),
-/// preserving all 16 bits of every word cleanly.
+/// preserving all 16 bits of every word cleanly. Its scenes follow in a message of their own.
 #[must_use]
-pub fn encode_single_patch_sysex(words: &[u16; 64]) -> Vec<u8> {
-    encode_preset_dump(words)
+pub fn encode_single_patch_sysex(single: &Single) -> Vec<u8> {
+    let mut file = encode_preset_dump(&single.words);
+    file.extend(single.morph.iter().flat_map(|m| scenes::to_sysex(0, m)));
+    file
 }
 
 fn encode_preset_dump(words: &[u16]) -> Vec<u8> {
@@ -362,7 +406,7 @@ pub fn decode_preset_file(bytes: &[u8]) -> Result<PresetFile, String> {
         for (dst, &pair) in single.iter_mut().zip(bytes.as_chunks::<2>().0) {
             *dst = u16::from_le_bytes(pair);
         }
-        found.singles.push(single);
+        found.singles.push(single.into());
         return Ok(found);
     }
 
@@ -370,20 +414,37 @@ pub fn decode_preset_file(bytes: &[u8]) -> Result<PresetFile, String> {
     let mut edit_buffer = Box::new([0u16; SINGLE_WORDS]);
     let mut got_part = [false; 2];
     let mut other = None;
+    let mut last_is_bank = false;
     for msg in &messages {
         match dump_kind(msg) {
             Some(DumpKind::Presets) => {
                 let words = dump_words(msg)?;
                 match words.as_chunks::<SINGLE_WORDS>().0 {
                     [] => return Err("preset dump is too short".to_owned()),
-                    [single] => found.singles.push(*single),
-                    _ => found.banks.push(PresetBank::from_words(&words)),
+                    [single] => {
+                        found.singles.push((*single).into());
+                        last_is_bank = false;
+                    }
+                    _ => {
+                        found.banks.push(PresetBank::from_words(&words));
+                        last_is_bank = true;
+                    }
                 }
             }
             None => {
                 if let Some((part, words)) = sram_patch_half(msg) {
                     edit_buffer[part * 32..][..32].copy_from_slice(&words);
                     got_part[part] = true;
+                } else if let Some((slot, morph)) = scenes::from_sysex(msg) {
+                    if !last_is_bank {
+                        if let Some(single) = found.singles.last_mut() {
+                            single.morph = Some(morph);
+                        }
+                    } else if let Some(bank) = found.banks.last_mut()
+                        && usize::from(slot) < bank.singles.len()
+                    {
+                        bank.morphs.insert(slot, morph);
+                    }
                 }
             }
             kind => other = other.or(kind),
@@ -454,6 +515,8 @@ pub fn open_folder_in_os(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use sunbox_core::morph::FilterState;
+
     use super::*;
 
     #[test]
@@ -475,9 +538,52 @@ mod tests {
             // Note: direct SRAM SysEx encodes hi<7>=1 (`0x31`), hi<6>=0, hi<5:0> preserved, lo full 8 bits.
             *w = 0x8000 | (((i as u16) & 0x3F) << 8) | ((i as u16 * 3) & 0xFF);
         }
-        let syx = encode_single_patch_sysex(&words);
+        let syx = encode_single_patch_sysex(&words.into());
         let decoded = decode_preset_file(&syx).expect("decode sysex");
-        assert_eq!(decoded.singles, [words]);
+        assert_eq!(decoded.singles, [words.into()]);
+    }
+
+    fn scenes(from: u8) -> Morph {
+        let state = |first: u8| {
+            let mut bytes = [0; FilterState::BYTES];
+            for (byte, i) in bytes.iter_mut().zip(0..) {
+                *byte = first ^ i;
+            }
+            FilterState::from_bytes(bytes)
+        };
+        Morph {
+            one: state(from),
+            two: state(255 - from),
+        }
+    }
+
+    #[test]
+    fn scenes_travel_behind_the_dump_they_belong_to() {
+        let words = [0x1234; 64];
+        let morph = Some(scenes(200));
+        let with = encode_single_patch_sysex(&Single { words, morph });
+        let without = encode_single_patch_sysex(&words.into());
+        assert!(with.starts_with(&without), "a plain dump for the hardware");
+        assert!(
+            with[1..with.len() - 1]
+                .iter()
+                .all(|b| *b < 0x80 || *b == 0xF7 || *b == 0xF0)
+        );
+
+        let nvram = test_nvram(0x7B00);
+        let mut bank = PresetBank::from_words(&nvram);
+        bank.morphs = [(0, scenes(1)), (131, scenes(77)), (255, scenes(250))].into();
+        let file = [with, without, bank.to_sysex()].concat();
+        let found = decode_preset_file(&file).unwrap();
+        assert_eq!(found.singles, [Single { words, morph }, words.into()]);
+        assert_eq!(found.banks, [bank]);
+
+        // The scenes of a slot that is not there, or damaged ones, are left out.
+        let bank = PresetBank::from_words(&test_nvram(128));
+        let mut file = bank.to_sysex();
+        file.extend(scenes::to_sysex(2, &scenes(3)));
+        file.extend([0xF0, 0x7D, b'S', b'B', b'M', 1, 0, 0, 0xF7]);
+        assert_eq!(decode_preset_file(&file).unwrap().banks, [bank]);
     }
 
     /// Wraps SysEx messages into a Standard MIDI File, one track each.

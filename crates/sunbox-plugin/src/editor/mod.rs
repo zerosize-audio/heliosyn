@@ -35,6 +35,7 @@ use nih_plug::prelude::{Editor, IntParam, ParamSetter};
 use nih_plug_egui::create_egui_editor;
 use nih_plug_egui::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use sunbox_core::SingleEdit;
+use sunbox_core::morph::FilterState;
 use zerosize_ui::{
     AmountSlider, Button, Capsule, Field, Header, Icon, Knob, KnobSize, Label, Node, NodeLayout,
     NodeState, Readout, Segment, Skin, Switch, TabBar, Type, body, entry, faceplate, metrics,
@@ -52,6 +53,7 @@ use crate::params::{
     HOME_ENCODERS, NUM_CC_PARAMS, PARAM_CC, PARAM_DEFAULTS, PersistedPatch, SunboxParams,
 };
 use crate::scale;
+use crate::scenes::{SavedScenes, Single};
 use crate::settings::{self, Settings};
 use crate::value_entry;
 use crate::wav_rom::{self, WaveImportMode};
@@ -557,14 +559,7 @@ impl EditorUi {
             }
             DialogKind::ImportPatch => self.import_presets(&paths, setter),
             DialogKind::ExportPatch => {
-                let mut cur_patch = self
-                    .params
-                    .persisted_patch
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone();
-                let words = self.pack_current_single_words(&mut cur_patch);
-                let syx = os_files::encode_single_patch_sysex(&words);
+                let syx = os_files::encode_single_patch_sysex(&self.current_single());
                 match std::fs::write(&path, syx) {
                     Ok(()) => {
                         self.notice = Some((
@@ -579,7 +574,8 @@ impl EditorUi {
         }
     }
 
-    pub(super) fn apply_imported_patch_words(&mut self, words: &[u16; 64], setter: &ParamSetter) {
+    pub(super) fn apply_imported_patch(&mut self, single: &Single, setter: &ParamSetter) {
+        let Single { words, morph } = single;
         let (cc_values, extra_vals) = extract_ccs_from_words(words);
         for (slot, &val) in cc_values.iter().enumerate() {
             let p = self.params.cc_slot(slot);
@@ -614,6 +610,7 @@ impl EditorUi {
                 patch,
                 cc_values,
                 extra_ccs,
+                scenes: morph.map(|m| SavedScenes::new(m, FilterState::of(words))),
             })));
     }
 
@@ -804,6 +801,14 @@ impl EditorUi {
             .unwrap_or_else(PoisonError::into_inner);
         let cur = self.params.snapshot_cc_values();
         if cur != stored {
+            return true;
+        }
+        let ref_morph = *self
+            .shared
+            .reference_morph
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.shared.playing_scenes().map(|s| s.morph()) != ref_morph {
             return true;
         }
         let ref_w = *self
@@ -1657,6 +1662,8 @@ pub fn create(params: Arc<SunboxParams>, shared: Arc<Shared>) -> Option<Box<dyn 
 
 #[cfg(test)]
 mod tests {
+    use sunbox_core::morph::Morph;
+
     use super::*;
     use nih_plug::prelude::GuiContext;
     use nih_plug_egui::next_repaint;
@@ -1719,7 +1726,7 @@ mod tests {
         let singles = (0..n).map(|i| [seed + i; 64]).collect();
         let presets = PresetBank {
             singles,
-            multis: Vec::new(),
+            ..PresetBank::default()
         };
         presets.save_to(&path).unwrap();
         path
@@ -1849,6 +1856,18 @@ mod tests {
         );
         ui.sent();
 
+        // The Scene buttons record on the FILTER page, but not in Multi mode.
+        ui.page = 3;
+        click(&mut ui, 552.0, 610.0, 1, "");
+        assert_eq!(ui.sent(), ["RecordScene(One)"]);
+        click(&mut ui, 728.0, 610.0, 1, "");
+        assert_eq!(ui.sent(), ["RecordScene(Two)"]);
+        ui.params.persisted_patch.lock().unwrap().multi_mode = true;
+        click(&mut ui, 728.0, 610.0, 1, "");
+        assert_eq!(ui.sent(), Vec::<String>::new());
+        ui.params.persisted_patch.lock().unwrap().multi_mode = false;
+        ui.page = 7;
+
         // STORE asks first and changes nothing by itself.
         let before = place.load().banks;
         click(&mut ui, 980.0, 556.0, 1, "");
@@ -1884,6 +1903,21 @@ mod tests {
         assert_eq!(singles[2], [2; 64]);
         assert_ne!(singles[3], [3; 64]);
         assert_eq!(ui.params.persisted_patch.lock().unwrap().program, 3);
+        // Its scenes go with it, and the filter as MORPH has left it.
+        let state = |v| FilterState::from_bytes([v; 11]);
+        let morph = Morph {
+            one: state(1),
+            two: state(9),
+        };
+        *ui.shared.playing_scenes.lock().unwrap() = Some(SavedScenes::new(morph, state(5)));
+        assert!(ui.is_patch_modified());
+        ui.store_in_slot(id, 4);
+        ui.sent();
+        let stored = place.load().banks[0].presets.single(4).unwrap();
+        assert_eq!(stored.morph, Some(morph));
+        assert_eq!(FilterState::of(&stored.words), state(5));
+        *ui.shared.playing_scenes.lock().unwrap() = None;
+        let singles = place.load().banks[0].presets.singles.clone();
         // Kept as a new patch, it replaces none.
         ui.params.persisted_patch.lock().unwrap().name = "Another".to_owned();
         ui.store_as_new();

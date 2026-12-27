@@ -207,6 +207,7 @@ fn profile_subsystems(fw: &FirmwareImage, voices: usize) {
                     rco: [bus.dsp.dac_out[2 * v], bus.dsp.dac_out[2 * v + 1]]
                         .map(|y| [f64::from(y); FAST_STEPS]),
                     lfo: bus.lfo.voice_outputs(v).into(),
+                    near_one: false,
                 });
             sink += left + right;
         }

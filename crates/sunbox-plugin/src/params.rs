@@ -15,6 +15,7 @@ use crate::init_patch;
 use crate::patch_model::{Arpeggiator, MultiPatch, SingleDeepParams, pack_single_words};
 use crate::saturation::SaturationParams;
 use crate::scale;
+use crate::scenes::SavedScenes;
 
 /// Complete DAW-persisted patch state (`#[persist = "patch"]`) so DAW project save/reload
 /// preserves active program index, name, discrete voice switches, deep Single parameters,
@@ -471,6 +472,9 @@ pub struct SunboxParams {
     /// Persisted full patch buffer & discrete switches saved with the DAW project.
     #[persist = "patch"]
     pub persisted_patch: Mutex<PersistedPatch>,
+    /// The scenes of Filter Morph. The synth keeps them up to date.
+    #[persist = "scenes"]
+    pub scenes: Arc<Mutex<Option<SavedScenes>>>,
     #[persist = "arpeggiator"]
     pub arpeggiator: Mutex<Arpeggiator>,
 
@@ -585,6 +589,7 @@ impl Default for SunboxParams {
         Self {
             editor_state: EguiState::from_size(w, h),
             persisted_patch: Mutex::new(PersistedPatch::default()),
+            scenes: Arc::default(),
             arpeggiator: Mutex::new(Arpeggiator::default()),
 
             cutoff: cc_param("Filter Cutoff", PARAM_DEFAULTS[0]),

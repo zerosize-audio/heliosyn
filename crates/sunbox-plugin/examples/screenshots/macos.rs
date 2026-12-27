@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use nih_plug::prelude::{BoolParam, IntParam, IntRange};
 use nih_plug_egui::egui::{self, ClippedPrimitive};
 use nih_plug_egui::egui_glow::{self, glow, glow::HasContext as _};
+use sunbox_core::morph::Scene;
 use sunbox_plugin::banks::Place;
 use sunbox_plugin::editor::snapshot::SnapshotGui;
 use sunbox_plugin::engine::{Control, EngineStatus, EngineWorker, Shared};
@@ -373,6 +374,7 @@ fn demo_library() -> Place {
             let presets = PresetBank {
                 singles: singles.collect(),
                 multis: vec![init_patch::multi(); if n == 256 { 128 } else { 0 }],
+                ..PresetBank::default()
             };
             let file = place.data.join(format!("{bank}.syx"));
             presets.save_to(&file).expect("write demo bank");
@@ -381,6 +383,10 @@ fn demo_library() -> Place {
         assert!(!place.import(&files).failed());
     }
     place
+}
+
+fn cc_param(name: &str, value: i32) -> IntParam {
+    IntParam::new(name, value, IntRange::Linear { min: 0, max: 127 })
 }
 
 pub fn main() {
@@ -482,7 +488,11 @@ pub fn main() {
     );
 
     // Seed interesting routing slots & filter morph for visual inspection of live curves.
-    let params = Arc::new(SunboxParams::default());
+    let params = Arc::new(SunboxParams {
+        cutoff: cc_param("Filter Cutoff", 40),
+        morph: cc_param("Filter Morph", 76),
+        ..SunboxParams::default()
+    });
     {
         let mut patch = params.persisted_patch.lock().unwrap();
         patch.adopt_init_patch();
@@ -497,6 +507,23 @@ pub fn main() {
     }
 
     "Slow Glass".clone_into(&mut shared.patch_name.lock().unwrap());
+
+    // Two scenes with MORPH between them.
+    for control in [
+        Control::ControlChange { cc: 14, value: 40 },
+        Control::RecordScene(Scene::One),
+        Control::ControlChange { cc: 14, value: 104 },
+        Control::RecordScene(Scene::Two),
+        Control::ControlChange { cc: 61, value: 76 },
+    ] {
+        shared.send(control);
+        let deadline = Instant::now() + Duration::from_millis(150);
+        while Instant::now() < deadline {
+            while worker.pop_stereo().is_some() {}
+            shared.wake();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     // Request live TMS320C25 Wave Flash preview for RCO / ROM pages.
     shared.send(Control::RequestWavePreview {

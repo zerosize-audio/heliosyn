@@ -1043,10 +1043,24 @@ impl AnalogVoice {
             .filter(|v| which >> v & 1 == 1)
             .fold(0, |heard, v| {
                 let prev_saws = Self::previous_voice_saws(cards, v);
-                let Feed { rco, lfo } = feed(v);
+                let Feed { rco, lfo, near_one } = feed(v);
                 let rco = rco.map(|quarters| quarters[at]);
-                heard | u8::from(cards[v].drive_filter::<TICKS>(rco, lfo, prev_saws)) << v
+                heard | u8::from(cards[v].drive_filter::<TICKS>(rco, lfo, near_one, prev_saws)) << v
             })
+    }
+
+    /// The low-pass switches of the poles and that of the 2-pole output.
+    ///
+    /// Between two scenes that differ in a pole, the OS sets the switch to Scene 2 and hands the
+    /// pole over to the morph voltage (`0x4A<4:6>` low). The manual warns of abrupt changes there:
+    /// the pole switches halfway.
+    const fn filter_switches(&self, near_one: bool) -> u8 {
+        let morphed = if near_one {
+            !(self.latch[8] >> 4) & 0x07
+        } else {
+            0
+        };
+        (self.latch[1] ^ morphed) & 0x1F
     }
 
     /// Runs everything in front of the filter for one step of `TICKS` ticks, and leaves the
@@ -1057,6 +1071,7 @@ impl AnalogVoice {
         &mut self,
         [rco1, rco2]: [f64; 2],
         lfo: [f64; 2],
+        near_one: bool,
         prev_saws: [f64; 2],
     ) -> bool {
         // 1. Update Analog RC Envelopes 1 & 2 from firmware gate bits (`0x44<6:7>`).
@@ -1226,7 +1241,7 @@ impl AnalogVoice {
                 + dest_mod[4] * CUTOFF_OCT,
             poles: [p0_f, p1_f, p2_f, p3_f],
             resonance: (res_cv + dest_mod[5] * ROUTING_RESO).clamp(0.0, 1.0),
-            switches: self.latch[1] & 0x1F,
+            switches: self.filter_switches(near_one),
         });
 
         // 6. VCA. Routed signals add to the fixed Envelope 2 path, as at every other destination.
@@ -1258,6 +1273,8 @@ pub struct Feed {
     pub rco: [[f64; FAST_STEPS]; 2],
     /// LFO 1 and 2.
     pub lfo: [f64; 2],
+    /// Whether MORPH is nearer to Scene 1 than to Scene 2, if there are any.
+    pub near_one: bool,
 }
 
 /// White-to-pink (-3 dB/octave) noise shaper: three one-pole low-passes plus a direct path,
@@ -1323,7 +1340,7 @@ mod tests {
         let mut v = AnalogVoice::new(0, 44_100.0); // all CVs zero: fast attack, no sustain
         let run = |v: &mut AnalogVoice, n: usize| {
             (0..n).fold(0.0f64, |peak, _| {
-                v.drive_filter::<2>([0.0; 2], [0.0; 2], [0.0; 2]);
+                v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2]);
                 peak.max(v.last_env2)
             })
         };
@@ -1418,7 +1435,7 @@ mod tests {
                         if n == hold {
                             v.write_mmio(2, 0x0000);
                         }
-                        v.drive_filter::<2>([0.0; 2], [0.0; 2], [0.0; 2]);
+                        v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2]);
                         let level = if env == 1 { v.last_env1 } else { v.last_env2 };
                         let hz = 261.63 * (VCO_FM_OCT * level).exp2();
                         let high_byte = (4e6 / hz) as u32 >> 8;
