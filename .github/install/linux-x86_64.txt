@@ -1,17 +1,19 @@
-SUNBOX FOR LINUX, X86-64, GLIBC 2.35 OR NEWER
+HELIOSYN FOR LINUX, X86-64, GLIBC 2.35 OR NEWER
 
-1. Copy sunbox.vst3 to ~/.vst3 and sunbox.clap to ~/.clap. One of them is enough.
-2. Rescan plugins in your host.
+1. Copy heliosyn.vst3 to ~/.vst3 and heliosyn.clap to ~/.clap. One of them is enough.
+2. If you had it under its former name, delete sunbox.vst3 and sunbox.clap there.
+   Your projects, presets and OS file carry over.
+3. Rescan plugins in your host.
 
-Then open Sunbox in your host. It needs the SunSyn OS 2.02 update from JoMoX's
+Then open Heliosyn in your host. It needs the SunSyn OS 2.02 update from JoMoX's
 website, which is not included. The README says where to get it:
-https://github.com/zerosize-audio/sunbox#get-the-os
+https://github.com/zerosize-audio/heliosyn#get-the-os
 
 LICENSES
-Sunbox's source is MIT or Apache-2.0: https://github.com/zerosize-audio/sunbox
+Heliosyn's source is MIT or Apache-2.0: https://github.com/zerosize-audio/heliosyn
 Both plugins contain VST3 bindings under the GPL, so as built files they are
 under the GPL 3 as a whole (GPL-3.0.txt). THIRD-PARTY.txt lists what else is
 built in.
 
-Sunbox is not made, endorsed or supported by JoMoX. JoMoX and SunSyn are names
+Heliosyn is not made, endorsed or supported by JoMoX. JoMoX and SunSyn are names
 of JoMoX El. Musikinstrumente GmbH.

@@ -1,7 +1,7 @@
 # Checks, tests and plugin builds for macOS (universal), Windows and Linux.
 #
 # On main, notes in docs/releases/<version>.md for the version in
-# crates/sunbox-plugin/Cargo.toml turn that build into a GitHub release, which also creates
+# crates/heliosyn-plugin/Cargo.toml turn that build into a GitHub release, which also creates
 # the v<version> tag. Without notes, or once the tag exists, nothing is released. Versions
 # with a suffix such as 1.2.0-beta.1 are pre-releases.
 #
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: scripts/audit_clean_repo.sh .
       - run: rustup toolchain install "$RUST" --profile minimal -c rustfmt -c clippy && rustup default "$RUST"
-      - run: cargo fmt -p sunbox-core -p sunbox-plugin -p xtask --check
+      - run: cargo fmt -p heliosyn-core -p heliosyn-plugin -p xtask --check
       - run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --release --locked -- -D warnings
@@ -86,19 +86,19 @@ jobs:
         run: cargo test --workspace --release --locked --no-fail-fast --target x86_64-apple-darwin
 
       - name: Bundle
-        run: cargo xtask ${{ matrix.bundle }} sunbox-plugin --release --locked
+        run: cargo xtask ${{ matrix.bundle }} heliosyn-plugin --release --locked
 
       - name: Version, sign and verify
         if: runner.os == 'macOS'
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/sunbox-plugin/Cargo.toml)
-          for bundle in target/bundled/sunbox.{vst3,clap,component}; do
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/heliosyn-plugin/Cargo.toml)
+          for bundle in target/bundled/heliosyn.{vst3,clap,component}; do
             # The bundler writes 1.0.0 whatever the version is.
             plutil -replace CFBundleShortVersionString -string "$version" "$bundle/Contents/Info.plist"
             plutil -replace CFBundleVersion -string "$version" "$bundle/Contents/Info.plist"
             codesign --force --sign - "$bundle"
             codesign --verify --strict "$bundle"
-            [[ "$(lipo -archs "$bundle/Contents/MacOS/sunbox")" == "x86_64 arm64" ]]
+            [[ "$(lipo -archs "$bundle/Contents/MacOS/heliosyn")" == "x86_64 arm64" ]]
           done
 
       - name: Load the plugins
@@ -119,10 +119,10 @@ jobs:
       # The manager app (github.com/zerosize-audio/manager) finds a system by this file name.
       - name: Pack
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/sunbox-plugin/Cargo.toml)
-          dir="Sunbox-$version-${{ matrix.name }}"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/heliosyn-plugin/Cargo.toml)
+          dir="Heliosyn-$version-${{ matrix.name }}"
           mkdir -p "dist/$dir"
-          cp -R target/bundled/sunbox.* LICENSE-MIT LICENSE-APACHE "dist/$dir/"
+          cp -R target/bundled/heliosyn.* LICENSE-MIT LICENSE-APACHE "dist/$dir/"
           cp ".github/install/${{ matrix.name }}.txt" "dist/$dir/INSTALL.txt"
           cp .github/install/GPL-3.0.txt "dist/$dir/"
           python3 .github/licenses.py "dist/$dir/THIRD-PARTY.txt"
@@ -135,7 +135,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sunbox-${{ matrix.name }}
+          name: heliosyn-${{ matrix.name }}
           path: dist/*.zip
           if-no-files-found: error
 
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@v5
       - id: plan
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/sunbox-plugin/Cargo.toml)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/heliosyn-plugin/Cargo.toml)
           if [[ ! -f "docs/releases/$version.md" ]]; then
             echo "No notes for $version in docs/releases: nothing to release"
           elif [[ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]]; then
@@ -172,4 +172,4 @@ jobs:
           pre=()
           case "$VERSION" in *-*) pre=(--prerelease) ;; esac
           gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" "${pre[@]}" \
-            --title "Sunbox $VERSION" --notes-file "docs/releases/$VERSION.md"
+            --title "Heliosyn $VERSION" --notes-file "docs/releases/$VERSION.md"

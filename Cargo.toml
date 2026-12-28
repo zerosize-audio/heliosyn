@@ -1,11 +1,11 @@
-# Workspace Cargo.toml for Sunbox.
+# Workspace Cargo.toml for Heliosyn.
 # Requires Rust >= 1.97 (edition 2024, resolver 3; zerosize-ui uses egui 0.31 matching nih_plug_egui).
 
 [workspace]
 resolver = "3"
 members = [
-    "crates/sunbox-core",
-    "crates/sunbox-plugin",
+    "crates/heliosyn-core",
+    "crates/heliosyn-plugin",
     "xtask",
 ]
 exclude = ["vendor"]
@@ -20,7 +20,7 @@ license = "MIT OR Apache-2.0"
 # Pin `rev = "..."` or `tag = "..."` before cutting a public release.
 zerosize-ui = { git = "https://github.com/zerosize-audio/ui.git", branch = "main" }
 
-# CB-SPMP v3 oscillators (exact Legendre moment projection) for Sunbox VCO 1 & VCO 2 per voice.
+# CB-SPMP v3 oscillators (exact Legendre moment projection) for Heliosyn VCO 1 & VCO 2 per voice.
 cb-spmp = { package = "cb-spmp-handover", git = "https://github.com/zerosize-audio/cb-spmp.git", branch = "main" }
 
 # EXCO: the four-pole filter and the VCA behind it, solved in continuous time.

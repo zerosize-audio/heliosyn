@@ -1,10 +1,10 @@
-# Sunbox
+# Heliosyn
 
-[![CI](https://github.com/zerosize-audio/sunbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zerosize-audio/sunbox/actions/workflows/ci.yml)
+[![CI](https://github.com/zerosize-audio/heliosyn/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zerosize-audio/heliosyn/actions/workflows/ci.yml)
 
 ![The HOME page](docs/media/home.png)
 
-Sunbox is a VST3 and CLAP plugin, and an Audio Unit on macOS, that emulates the JoMoX SunSyn. It recreates the synth's two processors (the PIC17C44 that runs the OS and the TMS320C25 that plays the wavetables), so JoMoX's own OS boots inside it and runs the voices. The analog parts, from the VCOs to the filter and VCA, are modelled. The plugin ships none of JoMoX's code: you give it the OS update from JoMoX's website, and it runs that.
+Heliosyn is a VST3 and CLAP plugin, and an Audio Unit on macOS, that emulates the JoMoX SunSyn. It recreates the synth's two processors (the PIC17C44 that runs the OS and the TMS320C25 that plays the wavetables), so JoMoX's own OS boots inside it and runs the voices. The analog parts, from the VCOs to the filter and VCA, are modelled. The plugin ships none of JoMoX's code: you give it the OS update from JoMoX's website, and it runs that.
 
 It isn't finished. The digital side runs the original code, but some analog settings, such as modulation strength and filter drive, are still estimates. Expect patches to come close to the hardware rather than match it.
 
@@ -14,31 +14,33 @@ I always wanted to own a SunSyn, but financially it was never an option for me. 
 
 ## Install
 
-The easiest way is the [Zerosize Audio manager](https://github.com/zerosize-audio/manager), which installs and updates Sunbox on macOS, Windows and Linux:
+The easiest way is the [Zerosize Audio manager](https://github.com/zerosize-audio/manager), which installs and updates Heliosyn on macOS, Windows and Linux:
 
 1. Download the manager from its [latest release](https://github.com/zerosize-audio/manager/releases/latest) and open it. It isn't signed, so your system warns you the first time; the manager's [README](https://github.com/zerosize-audio/manager#install) explains how to get past that.
-2. Find Sunbox in the list and press **INSTALL**.
+2. Find Heliosyn in the list and press **INSTALL**.
 
 The plugins go to your own plugin folders, so you don't need administrator rights, and the manager shows when an update is out.
 
 ### By hand
 
-The [latest release](https://github.com/zerosize-audio/sunbox/releases/latest) has a zip for each system, with the VST3, the CLAP and an `INSTALL.txt`. The one for macOS also has an Audio Unit (`sunbox.component`) for Logic Pro and GarageBand. You need only the format your DAW uses.
+The [latest release](https://github.com/zerosize-audio/heliosyn/releases/latest) has a zip for each system, with the VST3, the CLAP and an `INSTALL.txt`. The one for macOS also has an Audio Unit (`heliosyn.component`) for Logic Pro and GarageBand. You need only the format your DAW uses.
 
 | System | File | Put the plugins in |
 | --- | --- | --- |
-| macOS 11 or newer, Apple silicon or Intel | `Sunbox-…-macos-universal.zip` | `Components` (Audio Unit), `VST3` and `CLAP` in `~/Library/Audio/Plug-Ins` |
-| Windows, 64-bit | `Sunbox-…-windows-x86_64.zip` | `C:\Program Files\Common Files\VST3` and `C:\Program Files\Common Files\CLAP` |
-| Linux, x86-64 | `Sunbox-…-linux-x86_64.zip` | `~/.vst3` and `~/.clap` |
+| macOS 11 or newer, Apple silicon or Intel | `Heliosyn-…-macos-universal.zip` | `Components` (Audio Unit), `VST3` and `CLAP` in `~/Library/Audio/Plug-Ins` |
+| Windows, 64-bit | `Heliosyn-…-windows-x86_64.zip` | `C:\Program Files\Common Files\VST3` and `C:\Program Files\Common Files\CLAP` |
+| Linux, x86-64 | `Heliosyn-…-linux-x86_64.zip` | `~/.vst3` and `~/.clap` |
+
+Heliosyn was called Sunbox up to version 0.1.12, and those releases still carry that name. When you update by hand, delete the old `sunbox` plugins from the same folders; the manager does that for you. Your projects, presets and OS file carry over.
 
 You can also [build the plugins yourself](#building).
 
 The macOS build isn't notarized. If your DAW refuses to load it, clear the download flag of the format you use:
 
 ```sh
-xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/sunbox.component
-xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/sunbox.vst3
-xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/sunbox.clap
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/heliosyn.component
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/heliosyn.vst3
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/heliosyn.clap
 ```
 
 ## Get the OS
@@ -128,9 +130,9 @@ Behind the pages a dim 3D model of the synth turns to frame each one. The SETUP 
 You need Rust 1.97 or newer.
 
 ```sh
-git clone https://github.com/zerosize-audio/sunbox.git
-cd sunbox
-cargo xtask bundle sunbox-plugin --release    # target/bundled/sunbox.{vst3,clap}, plus .component on macOS
+git clone https://github.com/zerosize-audio/heliosyn.git
+cd heliosyn
+cargo xtask bundle heliosyn-plugin --release    # target/bundled/heliosyn.{vst3,clap}, plus .component on macOS
 ```
 
 On Linux you also need the usual X11, Wayland and OpenGL headers:
@@ -139,13 +141,13 @@ On Linux you also need the usual X11, Wayland and OpenGL headers:
 sudo apt install libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
-On macOS, `cargo xtask bundle-universal sunbox-plugin --release` builds for both kinds of Mac, and `scripts/verify_gate.sh --install` runs the tests, then builds, signs and installs all three formats for the Mac you're on.
+On macOS, `cargo xtask bundle-universal heliosyn-plugin --release` builds for both kinds of Mac, and `scripts/verify_gate.sh --install` runs the tests, then builds, signs and installs all three formats for the Mac you're on.
 
 To run the tests and measure the speed without a DAW:
 
 ```sh
 cargo test --workspace --release
-cargo run --release -p sunbox-core -- --bench    # needs the OS file
+cargo run --release -p heliosyn-core -- --bench    # needs the OS file
 ```
 
 Tests that need JoMoX's files look for them in `private-os/`, which git ignores, and are skipped without them:
@@ -156,10 +158,10 @@ Tests that need JoMoX's files look for them in `private-os/`, which git ignores,
 
 CI doesn't have those files, so run the tests with them before you change the emulation.
 
-To release, set the version in `crates/sunbox-plugin/Cargo.toml` and push notes for it in `docs/releases/<version>.md` to `main`. GitHub then builds all three systems, tags the commit and publishes the release. A version with a suffix, such as `0.2.0-beta.1`, becomes a pre-release.
+To release, set the version in `crates/heliosyn-plugin/Cargo.toml` and push notes for it in `docs/releases/<version>.md` to `main`. GitHub then builds all three systems, tags the commit and publishes the release. A version with a suffix, such as `0.2.0-beta.1`, becomes a pre-release.
 
 ## License and credits
 
 The code is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer, and the built-in waves are CC0. The libraries in `vendor/` keep their own licenses (ISC and MIT). The plugins link [vst3-sys](https://github.com/RustAudio/vst3-sys), which is GPL-3.0, and all formats come from the same binary, so the built plugins are under the GPL-3.0 as a whole. The VCOs use [cb-spmp](https://github.com/zerosize-audio/cb-spmp), the filter and VCA [exco](https://github.com/zerosize-audio/exco), the saturator [polysat](https://github.com/zerosize-audio/polysat), and the editor [zerosize-ui](https://github.com/zerosize-audio/ui). Plugin framework: [nih-plug](https://github.com/robbert-vdh/nih-plug). Audio Unit: [clap-wrapper](https://github.com/free-audio/clap-wrapper), with Apple's AudioUnitSDK.
 
-Sunbox is an independent project. It isn't made, endorsed or supported by JoMoX, so please don't ask them for help with it. It isn't connected to UVI or its PX SunBox instrument either. JoMoX and SunSyn are names of JoMoX El. Musikinstrumente GmbH, used here only to say what the plugin emulates. The OS, presets and waves are JoMoX's copyright: get them from JoMoX's website and don't redistribute them, with this plugin or without it. VST is a trademark of Steinberg Media Technologies GmbH.
+Heliosyn is an independent project. It isn't made, endorsed or supported by JoMoX, so please don't ask them for help with it. It isn't connected to UVI or its PX SunBox instrument either. JoMoX and SunSyn are names of JoMoX El. Musikinstrumente GmbH, used here only to say what the plugin emulates. The OS, presets and waves are JoMoX's copyright: get them from JoMoX's website and don't redistribute them, with this plugin or without it. VST is a trademark of Steinberg Media Technologies GmbH.

@@ -6,21 +6,21 @@ use std::path::Path;
 use std::process::Command;
 use std::{env, fs};
 
-const MANIFEST: &str = include_str!("../../crates/sunbox-plugin/Cargo.toml");
+const MANIFEST: &str = include_str!("../../crates/heliosyn-plugin/Cargo.toml");
 
-/// Puts `sunbox.component` next to the CLAP that has just been bundled.
+/// Puts `heliosyn.component` next to the CLAP that has just been bundled.
 pub fn write() -> Result<()> {
     let target = env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into());
     let bundled = Path::new(&target).join("bundled");
-    let component = bundled.join("sunbox.component");
+    let component = bundled.join("heliosyn.component");
     if component.exists() {
         fs::remove_dir_all(&component)?;
     }
     let contents = component.join("Contents");
     fs::create_dir_all(contents.join("MacOS"))?;
     fs::copy(
-        bundled.join("sunbox.clap/Contents/MacOS/sunbox"),
-        contents.join("MacOS/sunbox"),
+        bundled.join("heliosyn.clap/Contents/MacOS/heliosyn"),
+        contents.join("MacOS/heliosyn"),
     )?;
     fs::write(contents.join("Info.plist"), plist(version(MANIFEST)))?;
     fs::write(contents.join("PkgInfo"), "BNDL????")?;
@@ -65,10 +65,10 @@ fn plist(version: &str) -> String {
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>English</string>
-	<key>CFBundleExecutable</key><string>sunbox</string>
-	<key>CFBundleIdentifier</key><string>audio.zerosize.sunbox.component</string>
+	<key>CFBundleExecutable</key><string>heliosyn</string>
+	<key>CFBundleIdentifier</key><string>audio.zerosize.heliosyn.component</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>Sunbox</string>
+	<key>CFBundleName</key><string>Heliosyn</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
 	<key>CFBundleSignature</key><string>????</string>
 	<key>CFBundleShortVersionString</key><string>{version}</string>
@@ -80,8 +80,8 @@ fn plist(version: &str) -> String {
 			<key>type</key><string>aumu</string>
 			<key>subtype</key><string>Snbx</string>
 			<key>manufacturer</key><string>Zrsz</string>
-			<key>name</key><string>Zerosize Audio: Sunbox</string>
-			<key>description</key><string>Sunbox</string>
+			<key>name</key><string>Zerosize Audio: Heliosyn</string>
+			<key>description</key><string>Heliosyn</string>
 			<key>version</key><integer>{packed}</integer>
 			<key>factoryFunction</key><string>GetPluginFactoryAUV2</string>
 			<key>tags</key><array><string>Synthesizer</string></array>

@@ -4,8 +4,8 @@
 set -euo pipefail
 folder="$HOME/Library/Audio/Plug-Ins/Components"
 mkdir -p "$folder"
-rm -rf "$folder/sunbox.component"
-cp -R target/bundled/sunbox.component "$folder/"
+rm -rf "$folder/heliosyn.component"
+cp -R target/bundled/heliosyn.component "$folder/"
 # It keeps a list of components, and would not see the new one.
 killall -9 AudioComponentRegistrar || true
 for arch in arm64 x86_64; do

@@ -30,18 +30,20 @@ class Factory(ctypes.Structure):
 
 root = pathlib.Path(sys.argv[1]).resolve()
 clap, vst3 = {
-    "Darwin": ("sunbox.clap/Contents/MacOS/sunbox", "sunbox.vst3/Contents/MacOS/sunbox"),
-    "Windows": ("sunbox.clap", "sunbox.vst3/Contents/x86_64-win/sunbox.vst3"),
-    "Linux": ("sunbox.clap", "sunbox.vst3/Contents/x86_64-linux/sunbox.so"),
+    "Darwin": ("heliosyn.clap/Contents/MacOS/heliosyn", "heliosyn.vst3/Contents/MacOS/heliosyn"),
+    "Windows": ("heliosyn.clap", "heliosyn.vst3/Contents/x86_64-win/heliosyn.vst3"),
+    "Linux": ("heliosyn.clap", "heliosyn.vst3/Contents/x86_64-linux/heliosyn.so"),
 }[platform.system()]
 
 entry = Entry.in_dll(ctypes.CDLL(str(root / clap)), "clap_entry")
-assert entry.init(str(root / "sunbox.clap").encode())
+assert entry.init(str(root / "heliosyn.clap").encode())
 at = entry.get_factory(b"clap.plugin-factory")
 factory = ctypes.cast(at, ctypes.POINTER(Factory)).contents
 assert factory.count(at) == 1
 plugin = factory.descriptor(at, 0).contents
-assert plugin.name == b"Sunbox", plugin.name
+assert plugin.name == b"Heliosyn", plugin.name
+# Its ID from when it was called Sunbox: projects find it by that.
+assert plugin.id == b"audio.zerosize.sunbox", plugin.id
 print("CLAP", plugin.id.decode(), plugin.name.decode())
 entry.deinit()
 

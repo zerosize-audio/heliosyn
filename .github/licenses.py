@@ -39,7 +39,7 @@ for package in sorted(meta["packages"], key=lambda p: (p["name"], p["version"]))
         bare.append(f"{label} {package['repository'] or ''}")
 
 line = "\n" + "=" * 78 + "\n"
-out = ["Sunbox is built with the packages below, under these licenses."]
+out = ["Heliosyn is built with the packages below, under these licenses."]
 out += ["\n".join(dict.fromkeys(names)) + "\n\n" + text for text, names in texts.items()]
 out += ["These name their license, but come without its text:\n\n" + "\n".join(bare)]
 pathlib.Path(sys.argv[1]).write_text(line.join(out) + "\n", "utf-8")

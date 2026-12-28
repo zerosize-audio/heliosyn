@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Release check for Sunbox:
+# Release check for Heliosyn:
 #   1. Clean-repo BYO OS/ROM audit
 #   2. Full workspace release tests
 #   3. Optional Sculta strict watertight re-check
 #   4. Bundle VST3 & CLAP (& AU on macOS) via xtask, ad-hoc codesign on macOS, and optionally install locally
 
 INSTALL=0
-PLUGIN_CRATE="sunbox-plugin"
-BUNDLE_NAME="sunbox"
+PLUGIN_CRATE="heliosyn-plugin"
+BUNDLE_NAME="heliosyn"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -65,4 +65,4 @@ if [[ -n "$PLUGIN_CRATE" ]]; then
   fi
 fi
 
-echo "PASS: Sunbox release check succeeded."
+echo "PASS: Heliosyn release check succeeded."

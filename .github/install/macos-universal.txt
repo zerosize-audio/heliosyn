@@ -1,29 +1,32 @@
-SUNBOX FOR macOS 11 OR NEWER, INTEL AND APPLE SILICON
+HELIOSYN FOR macOS 11 OR NEWER, INTEL AND APPLE SILICON
 
 1. Copy the format your host uses. One of them is enough:
 
-   sunbox.component  ~/Library/Audio/Plug-Ins/Components  (Logic, GarageBand)
-   sunbox.vst3       ~/Library/Audio/Plug-Ins/VST3
-   sunbox.clap       ~/Library/Audio/Plug-Ins/CLAP
+   heliosyn.component  ~/Library/Audio/Plug-Ins/Components  (Logic, GarageBand)
+   heliosyn.vst3       ~/Library/Audio/Plug-Ins/VST3
+   heliosyn.clap       ~/Library/Audio/Plug-Ins/CLAP
 
 2. The plugins are not notarized by Apple, so macOS blocks them once they are
    downloaded. To allow them, run this in Terminal:
 
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/sunbox.component
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/sunbox.vst3
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/sunbox.clap
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/heliosyn.component
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/heliosyn.vst3
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/heliosyn.clap
 
-3. Rescan plugins in your host.
+3. If you had it under its former name, delete sunbox.component, sunbox.vst3 and
+   sunbox.clap from those folders. Your projects, presets and OS file carry over.
 
-Then open Sunbox in your host. It needs the SunSyn OS 2.02 update from JoMoX's
+4. Rescan plugins in your host.
+
+Then open Heliosyn in your host. It needs the SunSyn OS 2.02 update from JoMoX's
 website, which is not included. The README says where to get it:
-https://github.com/zerosize-audio/sunbox#get-the-os
+https://github.com/zerosize-audio/heliosyn#get-the-os
 
 LICENSES
-Sunbox's source is MIT or Apache-2.0: https://github.com/zerosize-audio/sunbox
+Heliosyn's source is MIT or Apache-2.0: https://github.com/zerosize-audio/heliosyn
 All three contain VST3 bindings under the GPL, so as built files they are
 under the GPL 3 as a whole (GPL-3.0.txt). THIRD-PARTY.txt lists what else is
 built in.
 
-Sunbox is not made, endorsed or supported by JoMoX. JoMoX and SunSyn are names
+Heliosyn is not made, endorsed or supported by JoMoX. JoMoX and SunSyn are names
 of JoMoX El. Musikinstrumente GmbH.
