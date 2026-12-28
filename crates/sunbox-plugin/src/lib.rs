@@ -25,6 +25,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
 use nih_plug::prelude::*;
+use nih_plug::wrapper::state::ParamValue;
 use zerosize_ui::Skin;
 
 use crate::clock::HostClock;
@@ -185,6 +186,10 @@ impl Plugin for SunboxPlugin {
         // States saved without scenes have none, not those that are there.
         let none = || "null".to_owned();
         state.fields.entry("scenes".to_owned()).or_insert_with(none);
+        // Those saved when polysat was the only saturator mean that one.
+        let polysat = || ParamValue::String("polysat".to_owned());
+        let kind = state.params.entry("sat_type".to_owned());
+        kind.or_insert_with(polysat);
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
@@ -481,13 +486,15 @@ mod tests {
     }
 
     #[test]
-    fn a_state_from_before_the_scenes_clears_them() {
+    fn a_state_from_before_the_scenes_and_saturator_types_has_none_of_them() {
         let mut state = PluginState {
             version: "0.1.10".to_owned(),
             params: std::collections::BTreeMap::new(),
             fields: std::collections::BTreeMap::new(),
         };
         SunboxPlugin::filter_state(&mut state);
+        let kind = state.params.get("sat_type");
+        assert!(matches!(kind, Some(ParamValue::String(id)) if id == "polysat"));
         let params = SunboxParams::default();
         let filter = FilterState::from_bytes([9; 11]);
         let scenes = SavedScenes::new(Morph::default(), filter);

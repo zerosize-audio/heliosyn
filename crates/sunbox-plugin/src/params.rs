@@ -724,11 +724,12 @@ mod tests {
         let unique: std::collections::HashSet<_> = ids.iter().collect();
         assert_eq!(unique.len(), ids.len());
         let saturator: Vec<_> = ids.iter().filter(|id| id.starts_with("sat_")).collect();
-        assert_eq!(saturator.len(), 3 + 2 * 7);
+        assert_eq!(saturator.len(), 4 + 2 * 6);
         // Projects and automation refer to these.
         for id in [
             "sat_on",
             "sat_mid_side",
+            "sat_type",
             "sat_knee",
             "sat_drive",
             "sat_side_output",

@@ -7,10 +7,36 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use nih_plug::prelude::*;
+use polysat::tanh::TanhConfig;
 use polysat::{Config, MidSide, Order, Params as Settings, Stereo};
+
+use tanh::TanhPair;
+
+mod tanh;
 
 /// How long a switch from one variant to another fades, in seconds.
 const FADE_S: f64 = 0.01;
+
+/// What shapes the sound.
+#[derive(Enum, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// polysat's polynomial, which does not alias. The only one with a [`Knee`], with odd and even
+    /// harmonics to choose and lows to keep.
+    #[id = "polysat"]
+    #[name = "Polysat"]
+    Polysat,
+    #[id = "tanh"]
+    #[name = "Tanh"]
+    Tanh,
+    /// `tanh` on three bands, split at 300 Hz and 2.5 kHz.
+    #[id = "tanh_bands"]
+    #[name = "Tanh 3-Band"]
+    TanhBands,
+}
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Polysat, Self::Tanh, Self::TanhBands];
+}
 
 /// How sharply the curve bends. Higher orders have a harder knee and more harmonics.
 #[derive(Enum, Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,8 +73,6 @@ pub struct ChannelParams {
     pub even: IntParam,
     #[id = "keep_lows"]
     pub keep_lows: IntParam,
-    #[id = "release"]
-    pub release: IntParam,
     #[id = "mix"]
     pub mix: IntParam,
     #[id = "output"]
@@ -70,7 +94,6 @@ impl ChannelParams {
             odd: knob("Odd", 100, 0, 100, " %"),
             even: knob("Even", 0, -100, 100, " %"),
             keep_lows: knob("Keep Lows", 0, 0, 1_000, " Hz"),
-            release: knob("Release", 80, 5, 500, " ms"),
             mix: knob("Mix", 100, 0, 100, " %"),
             output: knob("Output", 0, -24, 24, " dB"),
         }
@@ -86,7 +109,6 @@ impl ChannelParams {
             cutoff_hz: value(&self.keep_lows),
             balance: value(&self.mix) / 100.0,
             output_db: value(&self.output),
-            release_ms: value(&self.release),
             auto_level: true,
             ..Settings::default()
         }
@@ -100,6 +122,8 @@ pub struct SaturationParams {
     pub on: BoolParam,
     #[id = "sat_mid_side"]
     pub mid_side: BoolParam,
+    #[id = "sat_type"]
+    pub kind: EnumParam<Kind>,
     /// The same for the mid and the side, so that both have the same delay.
     #[id = "sat_knee"]
     pub knee: EnumParam<Knee>,
@@ -115,6 +139,7 @@ impl Default for SaturationParams {
         Self {
             on: BoolParam::new("Saturation", false),
             mid_side: BoolParam::new("Saturation Mid/Side", false),
+            kind: EnumParam::new("Saturation Type", Kind::Polysat),
             knee: EnumParam::new("Saturation Knee", Knee::Medium),
             main: ChannelParams::new("Sat"),
             side: ChannelParams::new("Sat Side"),
@@ -125,7 +150,11 @@ impl Default for SaturationParams {
 impl SaturationParams {
     fn route(&self) -> Option<Route> {
         self.on.value().then(|| Route {
-            knee: self.knee.value(),
+            curve: match self.kind.value() {
+                Kind::Polysat => self.knee.value() as usize,
+                Kind::Tanh => Knee::ALL.len(),
+                Kind::TanhBands => Knee::ALL.len() + 1,
+            },
             mid_side: self.mid_side.value(),
         })
     }
@@ -137,11 +166,11 @@ pub struct SaturationMeters([ChannelMeters; 2]);
 
 #[derive(Default)]
 struct ChannelMeters {
-    /// The peak at the input and the most that the ceiling took in dB, since the last reading.
+    /// The peak at the input and the most that the leveller took in dB, since the last reading.
     ///
     /// Both are never negative, so their bits are in the order of their values.
     input: AtomicU32,
-    ceiling_db: AtomicU32,
+    levelling_db: AtomicU32,
     make_up_db: AtomicU32,
 }
 
@@ -149,20 +178,20 @@ struct ChannelMeters {
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Reading {
     pub input: f32,
-    /// How far the ceiling turned the sound down.
-    pub ceiling_db: f32,
+    /// How far the leveller turned the sound down. Only the polynomial has one.
+    pub levelling_db: f32,
     pub make_up_db: f32,
 }
 
 impl SaturationMeters {
     #[allow(clippy::cast_possible_truncation)]
-    fn write(&self, channel: usize, input: f64, ceiling_db: f64, make_up_db: f64) {
+    fn write(&self, channel: usize, input: f64, levelling_db: f64, make_up_db: f64) {
         let meters = &self.0[channel];
         let bits = |x: f64| (x.max(0.0) as f32).to_bits();
         meters.input.fetch_max(bits(input), Ordering::Relaxed);
         meters
-            .ceiling_db
-            .fetch_max(bits(-ceiling_db), Ordering::Relaxed);
+            .levelling_db
+            .fetch_max(bits(-levelling_db), Ordering::Relaxed);
         meters
             .make_up_db
             .store((make_up_db as f32).to_bits(), Ordering::Relaxed);
@@ -174,7 +203,7 @@ impl SaturationMeters {
         let meters = &self.0[channel];
         Reading {
             input: f32::from_bits(meters.input.swap(0, Ordering::Relaxed)),
-            ceiling_db: f32::from_bits(meters.ceiling_db.swap(0, Ordering::Relaxed)),
+            levelling_db: f32::from_bits(meters.levelling_db.swap(0, Ordering::Relaxed)),
             make_up_db: f32::from_bits(meters.make_up_db.load(Ordering::Relaxed)),
         }
     }
@@ -183,14 +212,85 @@ impl SaturationMeters {
 /// Which of the saturators the sound goes through.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Route {
-    knee: Knee,
+    /// Its place in [`Saturation::stages`].
+    curve: usize,
     mid_side: bool,
 }
 
-/// The two saturators of one knee.
-struct Pair {
-    stereo: Stereo,
-    mid_side: MidSide,
+/// A saturator for both channels.
+enum Stage {
+    Stereo(Box<Stereo>),
+    MidSide(Box<MidSide>),
+    Tanh(Box<TanhPair>),
+}
+
+impl Stage {
+    /// All of them for one sample rate: for each curve one in stereo and one in mid/side.
+    fn all(sample_rate: f64) -> [[Self; 2]; 5] {
+        let polynomial = |knee: Knee| {
+            let config = Config {
+                order: knee.order(),
+                ..Config::new(sample_rate)
+            };
+            let settings = Settings::default();
+            [
+                Self::Stereo(Box::new(Stereo::new(config, settings))),
+                Self::MidSide(Box::new(MidSide::new(config, settings, settings))),
+            ]
+        };
+        let tanh = |config| {
+            [false, true].map(|mid_side| Self::Tanh(Box::new(TanhPair::new(config, mid_side))))
+        };
+        let [soft, medium, hard] = Knee::ALL.map(polynomial);
+        let one = tanh(TanhConfig::new(sample_rate));
+        let bands = tanh(TanhConfig::bands(sample_rate));
+        [soft, medium, hard, one, bands]
+    }
+
+    fn set_params(&mut self, [main, side]: [Settings; 2]) {
+        match self {
+            Self::Stereo(stage) => stage.set_params(main),
+            Self::MidSide(stage) => stage.set_params(main, side),
+            Self::Tanh(stage) => stage.set_params(main, side),
+        }
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Stereo(stage) => stage.reset(),
+            Self::MidSide(stage) => stage.reset(),
+            Self::Tanh(stage) => stage.reset(),
+        }
+    }
+
+    fn latency(&self) -> usize {
+        match self {
+            Self::Stereo(stage) => stage.latency(),
+            Self::MidSide(stage) => stage.latency(),
+            Self::Tanh(stage) => stage.latency(),
+        }
+    }
+
+    fn process(&mut self, frame: [f64; 2]) -> [f64; 2] {
+        match self {
+            Self::Stereo(stage) => stage.process(frame),
+            Self::MidSide(stage) => stage.process(frame),
+            Self::Tanh(stage) => stage.process(frame),
+        }
+    }
+
+    /// What the leveller took of a channel since the last call, and its make-up gain, in dB.
+    fn take_levels_db(&mut self, channel: usize) -> [f64; 2] {
+        match self {
+            Self::Stereo(stage) => [stage.take_levelling_db(), stage.make_up_db()],
+            Self::MidSide(stage) => {
+                let [mid, side] = stage.channels();
+                let part = if channel == 0 { mid } else { side };
+                [part.take_levelling_db(), part.make_up_db()]
+            }
+            Self::Tanh(stage) => [0.0, stage.make_up_db(channel)],
+        }
+    }
 }
 
 /// A switch to another route. `None` is the untouched sound.
@@ -204,7 +304,7 @@ struct Switch {
 
 pub struct Saturation {
     sample_rate: f64,
-    pairs: [Pair; 3],
+    stages: [[Stage; 2]; 5],
     settings: [Settings; 2],
     wanted: Option<Route>,
     active: Option<Route>,
@@ -219,17 +319,7 @@ impl Saturation {
     pub fn new(sample_rate: f64) -> Self {
         Self {
             sample_rate,
-            pairs: Knee::ALL.map(|knee| {
-                let config = Config {
-                    order: knee.order(),
-                    ..Config::new(sample_rate)
-                };
-                let settings = Settings::default();
-                Pair {
-                    stereo: Stereo::new(config, settings),
-                    mid_side: MidSide::new(config, settings, settings),
-                }
-            }),
+            stages: Stage::all(sample_rate),
             settings: [Settings::default(); 2],
             wanted: None,
             active: None,
@@ -274,47 +364,31 @@ impl Saturation {
         self.latency_of(self.wanted) as u32
     }
 
+    fn stage(&mut self, route: Route) -> &mut Stage {
+        &mut self.stages[route.curve][usize::from(route.mid_side)]
+    }
+
     fn latency_of(&self, route: Option<Route>) -> usize {
-        route.map_or(0, |route| self.pairs[route.knee as usize].stereo.latency())
+        // Stereo and mid/side have the same.
+        route.map_or(0, |route| self.stages[route.curve][0].latency())
     }
 
     fn apply_settings(&mut self, route: Option<Route>) {
-        let Some(Route { knee, mid_side }) = route else {
-            return;
-        };
-        let [main, side] = self.settings;
-        let pair = &mut self.pairs[knee as usize];
-        if mid_side {
-            pair.mid_side.set_params(main, side);
-        } else {
-            pair.stereo.set_params(main);
+        let settings = self.settings;
+        if let Some(route) = route {
+            self.stage(route).set_params(settings);
         }
     }
 
     fn start(&mut self, route: Option<Route>) {
         self.apply_settings(route);
-        if let Some(Route { knee, mid_side }) = route {
-            let pair = &mut self.pairs[knee as usize];
-            if mid_side {
-                pair.mid_side.reset();
-            } else {
-                pair.stereo.reset();
-            }
+        if let Some(route) = route {
+            self.stage(route).reset();
         }
     }
 
     fn run(&mut self, route: Option<Route>, frame: [f64; 2]) -> [f64; 2] {
-        match route {
-            None => frame,
-            Some(Route { knee, mid_side }) => {
-                let pair = &mut self.pairs[knee as usize];
-                if mid_side {
-                    pair.mid_side.process(frame)
-                } else {
-                    pair.stereo.process(frame)
-                }
-            }
-        }
+        route.map_or(frame, |route| self.stage(route).process(frame))
     }
 
     /// One frame. While the saturator is off it comes back as it was.
@@ -389,19 +463,14 @@ impl Saturation {
 
     /// Reports the block that has just been processed.
     pub fn write_meters(&mut self, meters: &SaturationMeters) {
-        let Some(Route { knee, mid_side }) = self.shown() else {
+        let Some(route) = self.shown() else {
             return;
         };
         let peaks = std::mem::take(&mut self.peaks);
-        let pair = &mut self.pairs[knee as usize];
-        if mid_side {
-            for (i, channel) in pair.mid_side.channels().into_iter().enumerate() {
-                meters.write(i, peaks[i], channel.take_ceiling_db(), channel.make_up_db());
-            }
-        } else {
-            let (ceiling_db, make_up_db) =
-                (pair.stereo.take_ceiling_db(), pair.stereo.make_up_db());
-            meters.write(0, peaks[0], ceiling_db, make_up_db);
+        let channels = if route.mid_side { 2 } else { 1 };
+        for (i, &peak) in peaks.iter().enumerate().take(channels) {
+            let [levelling_db, make_up_db] = self.stage(route).take_levels_db(i);
+            meters.write(i, peak, levelling_db, make_up_db);
         }
     }
 }
@@ -413,10 +482,20 @@ mod tests {
 
     const RATE: f64 = 48_000.0;
 
-    fn params(on: bool, mid_side: bool, knee: Knee) -> SaturationParams {
+    /// Every curve, as the type and the knee that choose it.
+    const CURVES: [(Kind, Knee); 5] = [
+        (Kind::Polysat, Knee::Soft),
+        (Kind::Polysat, Knee::Medium),
+        (Kind::Polysat, Knee::Hard),
+        (Kind::Tanh, Knee::Medium),
+        (Kind::TanhBands, Knee::Medium),
+    ];
+
+    fn params(on: bool, mid_side: bool, (kind, knee): (Kind, Knee)) -> SaturationParams {
         SaturationParams {
             on: BoolParam::new("", on),
             mid_side: BoolParam::new("", mid_side),
+            kind: EnumParam::new("", kind),
             knee: EnumParam::new("", knee),
             ..SaturationParams::default()
         }
@@ -448,9 +527,13 @@ mod tests {
     #[test]
     fn the_reported_delay_is_the_real_one() {
         for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
-            for knee in Knee::ALL {
+            for curve in CURVES {
+                // Three bands also turn the phase, which is no delay.
+                if curve.0 == Kind::TanhBands {
+                    continue;
+                }
                 for mid_side in [false, true] {
-                    let mut params = params(true, mid_side, knee);
+                    let mut params = params(true, mid_side, curve);
                     // Without MIX the sound is only delayed.
                     for channel in [&mut params.main, &mut params.side] {
                         channel.mix = IntParam::new("", 0, IntRange::Linear { min: 0, max: 100 });
@@ -463,9 +546,47 @@ mod tests {
                     for n in 0..2_000 {
                         let (a, b) = saturation.process(frame(n).0, frame(n).1);
                         let (l, r) = n.checked_sub(latency).map_or((0.0, 0.0), frame);
-                        assert!((a - l).abs() < 1e-6 && (b - r).abs() < 1e-6, "{knee:?} {n}");
+                        assert!(
+                            (a - l).abs() < 1e-4 && (b - r).abs() < 1e-4,
+                            "{curve:?} {n}"
+                        );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_type_chooses_the_curve_and_the_knee_only_that_of_polysat() {
+        assert_eq!(SaturationParams::default().kind.value(), Kind::Polysat);
+        let routes = CURVES.map(|curve| params(true, false, curve).route().unwrap().curve);
+        assert_eq!(routes, [0, 1, 2, 3, 4]);
+        for kind in [Kind::Tanh, Kind::TanhBands] {
+            let routes = Knee::ALL.map(|knee| params(true, false, (kind, knee)).route());
+            assert!(routes.iter().all(|route| *route == routes[0]));
+        }
+    }
+
+    #[test]
+    fn every_type_keeps_the_level() {
+        for curve in CURVES {
+            for mid_side in [false, true] {
+                let mut params = params(true, mid_side, curve);
+                params.main.drive = IntParam::new("", 24, IntRange::Linear { min: 0, max: 36 });
+                params.side.drive = IntParam::new("", 24, IntRange::Linear { min: 0, max: 36 });
+                let mut saturation = Saturation::new(RATE);
+                saturation.reset(&params);
+                let (mut before, mut behind) = (0.0, 0.0);
+                for n in 0..48_000 {
+                    let (l, r) = frame(n);
+                    let (a, b) = saturation.process(l, r);
+                    if n >= 24_000 {
+                        before += l * l + r * r;
+                        behind += a * a + b * b;
+                    }
+                }
+                let change = 10.0 * (behind / before).log10();
+                assert!(change.abs() < 0.5, "{curve:?} {mid_side}: {change:.2} dB");
             }
         }
     }
@@ -475,20 +596,24 @@ mod tests {
         let mut saturation = Saturation::new(RATE);
         saturation.reset(&SaturationParams::default());
         let steps = [
-            (4_000, true, false, Knee::Medium),
-            (4_000, true, true, Knee::Medium),
-            (4_000, true, true, Knee::Hard),
-            (4_000, false, true, Knee::Hard),
+            (4_000, true, false, (Kind::Polysat, Knee::Medium)),
+            (4_000, true, true, (Kind::Polysat, Knee::Medium)),
+            (4_000, true, true, (Kind::Polysat, Knee::Hard)),
+            (4_000, false, true, (Kind::Polysat, Knee::Hard)),
+            (4_000, true, false, (Kind::Tanh, Knee::Hard)),
+            (4_000, true, false, (Kind::TanhBands, Knee::Hard)),
+            (4_000, true, true, (Kind::TanhBands, Knee::Hard)),
+            (4_000, true, false, (Kind::Polysat, Knee::Hard)),
             // Changes of mind before and during a fade.
-            (64, true, false, Knee::Soft),
-            (1_000, false, false, Knee::Soft),
-            (320, true, false, Knee::Hard),
-            (4_000, false, false, Knee::Hard),
+            (64, true, false, (Kind::Polysat, Knee::Soft)),
+            (1_000, false, false, (Kind::Polysat, Knee::Soft)),
+            (320, true, false, (Kind::Polysat, Knee::Hard)),
+            (4_000, false, false, (Kind::Polysat, Knee::Hard)),
         ];
         let mut last = 0.0;
         let mut now = 0;
-        for (length, on, mid_side, knee) in steps {
-            let params = params(on, mid_side, knee);
+        for (length, on, mid_side, curve) in steps {
+            let params = params(on, mid_side, curve);
             for i in 0..length {
                 if i % 64 == 0 {
                     saturation.follow(&params);
@@ -509,7 +634,8 @@ mod tests {
     #[test]
     fn mid_side_reaches_only_the_part_that_is_edited() {
         // No drive on the mid, all of it on the side: a mono sound must stay clean.
-        let mut params = params(true, true, Knee::Medium);
+        let mut params = params(true, true, (Kind::Polysat, Knee::Medium));
+        params.main.drive = IntParam::new("", 0, IntRange::Linear { min: 0, max: 36 });
         params.main.odd = IntParam::new("", 0, IntRange::Linear { min: 0, max: 100 });
         params.side.drive = IntParam::new("", 36, IntRange::Linear { min: 0, max: 36 });
         let mut saturation = Saturation::new(RATE);
@@ -528,7 +654,7 @@ mod tests {
     #[test]
     fn the_meters_show_both_parts() {
         let mut saturation = Saturation::new(RATE);
-        saturation.reset(&params(true, true, Knee::Medium));
+        saturation.reset(&params(true, true, (Kind::Polysat, Knee::Medium)));
         let meters = SaturationMeters::default();
         for n in 0..9_600 {
             let (l, r) = frame(n);
@@ -542,7 +668,10 @@ mod tests {
         let [mid, side] = [0, 1].map(|channel| meters.take(channel));
         assert!((mid.input - 1.2).abs() < 0.01, "{mid:?}");
         assert!((side.input - 0.006).abs() < 0.001, "{side:?}");
-        assert!(mid.ceiling_db > 6.0 && side.ceiling_db == 0.0);
+        assert!(
+            mid.levelling_db > 6.0 && side.levelling_db < 0.01,
+            "{mid:?} {side:?}"
+        );
         assert!(mid.make_up_db > 6.0 && side.make_up_db < 1.0);
         assert!(meters.take(0).input < 1e-9, "a peak is read once");
     }

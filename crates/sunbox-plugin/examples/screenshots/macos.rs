@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use nih_plug::prelude::{BoolParam, IntParam, IntRange};
+use nih_plug::prelude::{BoolParam, EnumParam, IntParam, IntRange};
 use nih_plug_egui::egui::{self, ClippedPrimitive};
 use nih_plug_egui::egui_glow::{self, glow, glow::HasContext as _};
 use sunbox_core::morph::Scene;
@@ -39,7 +39,7 @@ use sunbox_plugin::init_patch;
 use sunbox_plugin::os_files::PresetBank;
 use sunbox_plugin::params::SunboxParams;
 use sunbox_plugin::patch_model::encode_ascii_name;
-use sunbox_plugin::saturation::Saturation;
+use sunbox_plugin::saturation::{Kind, Saturation};
 use sunbox_plugin::scale;
 use sunbox_plugin::settings::Settings;
 use zerosize_ui::Skin;
@@ -580,10 +580,12 @@ pub fn main() {
     }
 
     // The SAT page has settings of its own, and its meters show the chord.
-    for (on, mid_side, filename) in [
-        (false, false, "sat_off.png"),
-        (true, false, "sat.png"),
-        (true, true, "sat_mid_side.png"),
+    for (on, mid_side, kind, filename) in [
+        (false, false, Kind::Polysat, "sat_off.png"),
+        (true, false, Kind::Polysat, "sat.png"),
+        (true, true, Kind::Polysat, "sat_mid_side.png"),
+        (true, false, Kind::Tanh, "sat_tanh.png"),
+        (true, true, Kind::TanhBands, "sat_tanh_bands.png"),
     ] {
         if only_filter
             .as_ref()
@@ -594,6 +596,7 @@ pub fn main() {
         let mut params = SunboxParams::default();
         params.saturation.on = BoolParam::new("", on);
         params.saturation.mid_side = BoolParam::new("", mid_side);
+        params.saturation.kind = EnumParam::new("", kind);
         let range = |min, max| IntRange::Linear { min, max };
         params.saturation.main.drive = IntParam::new("", 18, range(0, 36)).with_unit(" dB");
         params.saturation.main.even = IntParam::new("", 24, range(-100, 100)).with_unit(" %");

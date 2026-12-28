@@ -94,11 +94,17 @@ The SAT page has a saturator behind the synth's output. The hardware has nothing
 
 ![The SAT page](docs/media/sat.png)
 
-DRIVE sets how hard the sound hits the curve, ODD and EVEN which harmonics it adds, and KEEP LOWS leaves everything below a frequency clean. The loudness stays about the same however far you turn DRIVE: the plugin measures what the curve takes and gives it back.
+**TYPE** chooses the saturator:
+
+- **POLYSAT**, the default, keeps its aliasing far below hearing at any DRIVE. ODD and EVEN set which harmonics it adds, KNEE how sharply it bends, and KEEP LOWS leaves everything below a frequency clean.
+- **TANH** is the classic soft curve. It distorts more the harder you drive it, and at high DRIVE it aliases more too.
+- **TANH 3-BAND** saturates lows, mids and highs separately, split at 300 Hz and 2.5 kHz, so a loud bass doesn't smear the treble.
+
+DRIVE, MIX and OUTPUT work with all three; the knobs that a type doesn't use are dimmed. The loudness stays about the same however far you turn DRIVE: the plugin measures what the curve takes and gives it back.
 
 **MID/SIDE** gives the middle and the sides of the stereo image a set of knobs each. The side's OUTPUT then works as a width control. Many patches are mono, and the page says so when there is no side to work on.
 
-The settings are saved with the project and stay the same when you change the preset. While it's on, the saturator adds 3 to 4 ms of delay, which it reports to your DAW. Switching it on or off or changing KNEE changes that delay, and some DAWs interrupt the sound briefly when that happens.
+The settings are saved with the project and stay the same when you change the preset. While it's on, the saturator adds 1 to 3 ms of delay, which it reports to your DAW. Switching it on or off or changing TYPE or KNEE changes that delay, and some DAWs interrupt the sound briefly when that happens.
 
 ### Knobs and settings
 
