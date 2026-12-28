@@ -53,16 +53,13 @@ impl Level {
         }
     }
 
+    /// A reset forgets the sound and keeps its level. Emptied, the averages would be found again
+    /// from the first milliseconds of the next note, and the gain would rise by all of its size
+    /// while they play: a host resets when its transport starts, and playback began with a crack.
+    /// A drive that was on its way has arrived.
     fn reset(&mut self) {
-        *self = Self {
-            before: 0.0,
-            behind: 0.0,
-            at_drives: [0.0; DRIVES],
-            frame: 0,
-            drift: 1.0,
-            drift_left: 0,
-            ..*self
-        };
+        self.behind *= self.drift.powf(f64::from(self.drift_left));
+        (self.drift, self.drift_left, self.frame) = (1.0, 0, 0);
     }
 
     /// The logarithm of the power behind the curve at any drive.
@@ -339,6 +336,34 @@ mod tests {
                         assert!(change.abs() < limit, "{size}, {drives:?}: {change:.2} dB");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_reset_keeps_the_level() {
+        for config in configs() {
+            for db in [12.0, 24.0, 36.0] {
+                let mut pair = TanhPair::new(config, false);
+                pair.set_params(drive(db), drive(0.0));
+                pair.reset();
+                for n in 0..4 * RATE {
+                    pair.process([note(n); 2]);
+                }
+                let learnt = pair.make_up_db(0);
+                assert!(learnt > 3.0, "only {learnt:.1} dB to keep at {db} dB");
+                pair.reset();
+                assert!((pair.make_up_db(0) - learnt).abs() < 1e-9);
+                // The transport starts, and the first note plays.
+                for n in 0..RATE / 10 {
+                    pair.process([note(n); 2]);
+                    let moved = pair.make_up_db(0) - learnt;
+                    assert!(moved.abs() < 0.5, "{db} dB: moved by {moved:.2} dB at {n}");
+                }
+                // New settings with a reset take what they are expected to do.
+                pair.set_params(drive(db - 12.0), drive(0.0));
+                pair.reset();
+                assert!(pair.make_up_db(0) < learnt - 2.0);
             }
         }
     }
