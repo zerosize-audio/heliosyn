@@ -361,14 +361,16 @@ loud = [-20, 0]
 # --- What `breed` keeps apart -------------------------------------------------------------------
 
 [kinds.snare]
-brightness = [1200, 2200, 3600]
-length = [0.14, 0.24]
-lowmid = [0.15, 0.4]
+brightness = [1000, 1700, 2600, 4000]
+length = [0.13, 0.19, 0.28]
+lowmid = [0.1, 0.25, 0.45]
+end_pitch = [110, 180, 280]
 
 [kinds.percussion]
-brightness = [700, 1200, 2200]
-length = [0.1, 0.2]
-movement = [120, 400]
+brightness = [600, 900, 1500, 2500]
+length = [0.08, 0.15, 0.25]
+movement = [120, 300, 700]
+end_pitch = [100, 180, 320]
 
 [kinds.ambient]
 brightness = [300, 600, 1200]
