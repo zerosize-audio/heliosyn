@@ -13,6 +13,9 @@ crate-type = ["cdylib", "lib"]
 heliosyn-core = { path = "../heliosyn-core" }
 zerosize-ui = { workspace = true }
 polysat = { workspace = true }
+zerosize-xmod = { workspace = true }
+zerosize-xmod-link = { workspace = true }
+zerosize-xmod-ui = { workspace = true }
 nih_plug = { workspace = true }
 nih_plug_egui = { workspace = true }
 rtrb = "0.3"

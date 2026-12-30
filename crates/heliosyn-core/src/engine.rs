@@ -13,6 +13,7 @@ use std::time::Instant;
 use crate::bus::HeliosynBus;
 use crate::loader::FirmwareImage;
 use crate::morph::{Due, FilterState, Morph, Scene, Tracker};
+use crate::patchbay::{Patchbay, sense_pulses};
 use crate::pic17c44::{PIC_FCYC_HZ, Pic17c44};
 use crate::tms320c25::RCO_NATIVE_RATE_HZ;
 use crate::voice::{AnalogVoice, FAST_STEPS, Feed, FilterBank, TanhAdaa};
@@ -173,6 +174,9 @@ fn clocks_left(index: i64, period: u16) -> u16 {
     let period = i64::from(period);
     (period - (index - 1).rem_euclid(period)) as u16
 }
+
+/// Gain of the output stage at full Master Volume.
+const MASTER_GAIN: f64 = 0.56;
 
 /// Pure-silicon Heliosyn synthesizer engine.
 #[derive(Clone)]
@@ -810,6 +814,14 @@ impl HeliosynEngine {
         })
     }
 
+    /// Starts the synth without an OS: the CPU does nothing, and the caller works the voice cards through
+    /// [`HeliosynBus::write_word`]. For tests that must run where nobody has the OS.
+    pub fn start_without_os(&mut self) {
+        self.bus.fram.fill(0xC000); // GOTO 0
+        self.cpu.reset();
+        self.booted = true;
+    }
+
     /// Sends raw MIDI bytes (Note On/Off, CC, Program Change, Pitch Bend, SysEx, Clock)
     /// into the PIC17C44 hardware USART RX FIFO at 31,250 bps.
     pub fn send_midi(&mut self, bytes: &[u8]) {
@@ -905,6 +917,16 @@ impl HeliosynEngine {
     /// (PIC17C44 + TMS320C25 + LFO co-processor + 8× CB-SPMP voice cards).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn render_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.render_patched(left, right, &mut ());
+    }
+
+    /// The same with something plugged into the synth.
+    pub fn render_patched(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        patchbay: &mut impl Patchbay,
+    ) {
         let n = left.len().min(right.len());
         if !self.booted {
             left[..n].fill(0.0);
@@ -915,8 +937,11 @@ impl HeliosynEngine {
         let sr = self.sample_rate_hz;
         let dt = 1.0 / sr;
         let dc_a = self.dc_coeff;
+        sense_pulses(&mut self.bus.voices, patchbay.hears_pulses());
 
         for i in 0..n {
+            let offsets = patchbay.offsets(i);
+            self.bus.lfo.move_delay(offsets.lfo_delay);
             // 1. Advance PIC17C44 at exact 4.000 MHz `F_cyc` ratio (~90.7 cycles/sample @ 44.1 kHz).
             self.pic_cyc_acc += self.pic_cycles_per_sample;
             let cyc_todo = self.pic_cyc_acc as u64;
@@ -945,7 +970,7 @@ impl HeliosynEngine {
             }
 
             // 3. Advance 16-channel LFO co-processor.
-            self.bus.lfo.step_sample(dt);
+            self.bus.lfo.step_moved(dt, offsets.lfo_speed);
 
             // 4. Sum the active Discrete Analog Voice Cards.
             let HeliosynBus {
@@ -958,16 +983,21 @@ impl HeliosynEngine {
             // The voltage by which the OS morphs the switches of the poles (`0x5059..=0x5060`).
             let near_one = self.filter.morph.is_recorded() && self.cpu.pw1dch < 0x20;
             let (sum_l, sum_r) =
-                AnalogVoice::step_all(voices, filters, active_voice_mask, |v| Feed {
+                AnalogVoice::step_all(voices, filters, active_voice_mask, &offsets, |v| Feed {
                     rco: [rco[2 * v], rco[2 * v + 1]],
                     lfo: lfo.voice_outputs(v).into(),
                     near_one,
                 });
+            patchbay.hear(i, |v| {
+                let [rco1, rco2] =
+                    [rco[2 * v], rco[2 * v + 1]].map(|quarters| quarters[FAST_STEPS - 1]);
+                voices[v].signals([rco1, rco2], lfo.voice_outputs(v).into())
+            });
 
             // 5. Analog Master Output Stage (Smoothed Master Vol `0x8002` ch 8 + 5 Hz DC block + ADAA1 bus glue).
-            let master_target = f64::from(self.bus.master_vol) * (1.0 / 255.0) * 0.56;
+            let master_target = f64::from(self.bus.master_vol) * (1.0 / 255.0) * MASTER_GAIN;
             self.master_vol_s += (dt * 500.0).min(1.0) * (master_target - self.master_vol_s);
-            let master = self.master_vol_s;
+            let master = (self.master_vol_s + MASTER_GAIN * offsets.master).max(0.0);
             let raw_l = sum_l * master;
             let raw_r = sum_r * master;
 

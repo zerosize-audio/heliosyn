@@ -16,6 +16,7 @@ use crate::patch_model::{Arpeggiator, MultiPatch, SingleDeepParams, pack_single_
 use crate::saturation::SaturationParams;
 use crate::scale;
 use crate::scenes::SavedScenes;
+use crate::xmod::Seat;
 
 /// Complete DAW-persisted patch state (`#[persist = "patch"]`) so DAW project save/reload
 /// preserves active program index, name, discrete voice switches, deep Single parameters,
@@ -477,6 +478,9 @@ pub struct HeliosynParams {
     pub scenes: Arc<Mutex<Option<SavedScenes>>>,
     #[persist = "arpeggiator"]
     pub arpeggiator: Mutex<Arpeggiator>,
+    /// The synth's id, name and routes in XMOD.
+    #[persist = "xmod"]
+    pub xmod: Seat,
 
     // --- HOME Master Performance Encoders E1..E8 ---
     #[id = "cutoff"]
@@ -574,6 +578,16 @@ pub struct HeliosynParams {
     #[id = "pan_lfo_rate"]
     pub pan_lfo_rate: IntParam,
 
+    // --- Macros of XMOD: they do nothing here, but every synth can follow them ---
+    #[id = "macro1"]
+    pub macro1: FloatParam,
+    #[id = "macro2"]
+    pub macro2: FloatParam,
+    #[id = "macro3"]
+    pub macro3: FloatParam,
+    #[id = "macro4"]
+    pub macro4: FloatParam,
+
     /// Behind the synth, so no MIDI and no preset reaches it.
     #[nested(group = "Saturation")]
     pub saturation: SaturationParams,
@@ -581,6 +595,14 @@ pub struct HeliosynParams {
 
 fn cc_param(name: &str, default: i32) -> IntParam {
     IntParam::new(name, default, IntRange::Linear { min: 0, max: 127 })
+}
+
+fn macro_param(name: &str) -> FloatParam {
+    let range = FloatRange::Linear { min: 0.0, max: 1.0 };
+    FloatParam::new(name, 0.0, range)
+        .with_unit(" %")
+        .with_value_to_string(formatters::v2s_f32_percentage(0))
+        .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
 impl Default for HeliosynParams {
@@ -591,6 +613,7 @@ impl Default for HeliosynParams {
             persisted_patch: Mutex::new(PersistedPatch::default()),
             scenes: Arc::default(),
             arpeggiator: Mutex::new(Arpeggiator::default()),
+            xmod: Seat::default(),
 
             cutoff: cc_param("Filter Cutoff", PARAM_DEFAULTS[0]),
             resonance: cc_param("Filter Resonance", PARAM_DEFAULTS[1]),
@@ -638,6 +661,11 @@ impl Default for HeliosynParams {
             r3_amt: cc_param("Routing 3 Amount", 0),
             r4_amt: cc_param("Routing 4 Amount", 0),
             pan_lfo_rate: cc_param("Pan LFO Rate", 0),
+
+            macro1: macro_param("Macro 1"),
+            macro2: macro_param("Macro 2"),
+            macro3: macro_param("Macro 3"),
+            macro4: macro_param("Macro 4"),
 
             saturation: SaturationParams::default(),
         }
@@ -698,6 +726,12 @@ impl HeliosynParams {
         out
     }
 
+    /// The macros' values.
+    #[must_use]
+    pub fn macros(&self) -> [f32; 4] {
+        [&self.macro1, &self.macro2, &self.macro3, &self.macro4].map(FloatParam::value)
+    }
+
     /// Extra 5 CC-mapped routing & pan params `(cc, &IntParam)`.
     #[must_use]
     pub fn extra_cc_params(&self) -> [(u8, &IntParam); 5] {
@@ -739,7 +773,7 @@ mod tests {
                 "{id} is missing: {saturator:?}"
             );
         }
-        assert_eq!(ids.len(), NUM_CC_PARAMS + 5 + saturator.len());
+        assert_eq!(ids.len(), NUM_CC_PARAMS + 5 + 4 + saturator.len());
     }
 
     fn repack(

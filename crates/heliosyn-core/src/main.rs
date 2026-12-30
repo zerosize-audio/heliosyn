@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use heliosyn_core::HeliosynEngine;
 use heliosyn_core::loader::{FirmwareImage, discover_local_firmware};
+use heliosyn_core::patchbay::Offsets;
 use heliosyn_core::vco::{Circuit, SILENT_PAIR, SpmpKernel, SpmpVco};
 use heliosyn_core::voice::{AnalogVoice, FAST_STEPS, Feed};
 
@@ -202,13 +203,18 @@ fn profile_subsystems(fw: &FirmwareImage, voices: usize) {
         let t3 = Instant::now();
         for _ in 0..512 {
             let bus = &mut eng.bus;
-            let (left, right) =
-                AnalogVoice::step_all(&mut bus.voices, &mut bus.filters, &mut 0xFF, |v| Feed {
+            let (left, right) = AnalogVoice::step_all(
+                &mut bus.voices,
+                &mut bus.filters,
+                &mut 0xFF,
+                &Offsets::NONE,
+                |v| Feed {
                     rco: [bus.dsp.dac_out[2 * v], bus.dsp.dac_out[2 * v + 1]]
                         .map(|y| [f64::from(y); FAST_STEPS]),
                     lfo: bus.lfo.voice_outputs(v).into(),
                     near_one: false,
-                });
+                },
+            );
             sink += left + right;
         }
         t_voices += t3.elapsed().as_secs_f64();

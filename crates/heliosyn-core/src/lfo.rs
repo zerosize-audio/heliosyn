@@ -5,6 +5,8 @@
 //! (LFO 1 & LFO 2 × 8 voices) with 5 waveforms (saw down, saw up, triangle, square,
 //! S&H) and a delay that holds each LFO back after a key trigger.
 
+use crate::voice::fast_exp2;
+
 /// Longest delay (seconds) and the shortest one that is not zero (manual, LFO chapter).
 const DELAY_MAX_S: f64 = 5.0;
 const DELAY_MIN_S: f64 = 0.015;
@@ -34,6 +36,9 @@ struct LfoChannel {
     speed_raw: u16,
     /// Delay after a key trigger (seconds).
     delay_s: f64,
+    /// The Delay knob, `0` to `255`, and what is added to it from outside the synth.
+    delay_knob: u8,
+    delay_offset: f64,
     /// What is left of the delay; the LFO rests at zero until it has run out.
     wait_s: f64,
     /// Cached frequency (Hz) derived from `speed_raw`.
@@ -48,12 +53,23 @@ struct LfoChannel {
     out: f64,
 }
 
+/// The delay with the knob at `knob`, 0 to 255.
+fn delay_seconds(knob: f64) -> f64 {
+    if knob < 1.0 {
+        return 0.0;
+    }
+    let travel = (knob - 1.0) * (1.0 / 254.0);
+    DELAY_MIN_S * (DELAY_MAX_S / DELAY_MIN_S).powf(travel)
+}
+
 impl LfoChannel {
     fn new(seed: u64) -> Self {
         let mut ch = Self {
             waveform: 2, // until the firmware writes one
             speed_raw: 0x0080,
             delay_s: 0.0,
+            delay_knob: 0,
+            delay_offset: 0.0,
             wait_s: 0.0,
             freq_hz: 0.0,
             phase: 0.0,
@@ -80,13 +96,8 @@ impl LfoChannel {
     /// Takes the inverted Delay knob: `0xFF` is no delay. The manual gives only the range of the
     /// knob; the exponential travel between its ends is an estimate.
     fn set_delay(&mut self, raw: u8) {
-        self.delay_s = match 255 - raw {
-            0 => 0.0,
-            knob => {
-                let travel = f64::from(knob - 1) * (1.0 / 254.0);
-                DELAY_MIN_S * (DELAY_MAX_S / DELAY_MIN_S).powf(travel)
-            }
-        };
+        self.delay_knob = 255 - raw;
+        self.delay_s = delay_seconds(f64::from(self.delay_knob));
     }
 
     #[inline]
@@ -102,12 +113,12 @@ impl LfoChannel {
     }
 
     #[inline(always)]
-    fn step(&mut self, dt: f64) {
+    fn step(&mut self, dt: f64, speed: f64) {
         let target = if self.wait_s > 0.0 {
             self.wait_s -= dt;
             0.0
         } else {
-            let mut p = self.freq_hz.mul_add(dt, self.phase);
+            let mut p = (self.freq_hz * speed).mul_add(dt, self.phase);
             if p >= 1.0 {
                 p -= p.floor();
                 if self.waveform >= 4 {
@@ -147,7 +158,12 @@ impl LfoChannel {
     /// Key trigger: restarts the cycle once the delay is over.
     fn trigger(&mut self) {
         self.reset_phase();
-        self.wait_s = self.delay_s;
+        self.wait_s = if self.delay_offset == 0.0 {
+            self.delay_s
+        } else {
+            let knob = f64::from(self.delay_knob) + 255.0 * self.delay_offset;
+            delay_seconds(knob.clamp(0.0, 255.0))
+        };
     }
 }
 
@@ -375,8 +391,33 @@ impl LfoCoProc {
     /// Steps all 16 LFOs by one host audio sample (`dt = 1.0 / fs`).
     #[inline(always)]
     pub fn step_sample(&mut self, dt: f64) {
-        for ch in &mut self.channels {
-            ch.step(dt);
+        self.step_moved(dt, [0.0; 2]);
+    }
+
+    /// The same with LFO 1 and 2 faster by `speed` octaves.
+    #[inline(always)]
+    pub fn step_moved(&mut self, dt: f64, speed: [f64; 2]) {
+        let speed = speed.map(|octaves| {
+            if octaves == 0.0 {
+                1.0
+            } else {
+                fast_exp2(octaves)
+            }
+        });
+        for pair in self.channels.chunks_exact_mut(2) {
+            for (ch, speed) in pair.iter_mut().zip(speed) {
+                ch.step(dt, speed);
+            }
+        }
+    }
+
+    /// Moves the Delay knobs of LFO 1 and 2 for the next key triggers, by a part of their range.
+    #[inline]
+    pub fn move_delay(&mut self, offsets: [f64; 2]) {
+        for pair in self.channels.chunks_exact_mut(2) {
+            for (ch, offset) in pair.iter_mut().zip(offsets) {
+                ch.delay_offset = offset;
+            }
         }
     }
 
@@ -482,5 +523,30 @@ mod tests {
             lfo.step_sample(1.0 / FS);
         }
         assert!(lfo.voice_outputs(0).0.abs() > 0.8);
+    }
+
+    #[test]
+    fn a_signal_from_outside_moves_the_speed_and_the_delay() {
+        const DT: f64 = 1.0 / 44_100.0;
+        let mut lfos = LfoCoProc::new();
+        let cycles = |lfos: &mut LfoCoProc, speed| {
+            let start = lfos.channels[0].phase;
+            (0..4410).for_each(|_| lfos.step_moved(DT, [speed, 0.0]));
+            (lfos.channels[0].phase - start).rem_euclid(1.0)
+        };
+        let normal = cycles(&mut lfos, 0.0);
+        assert!((cycles(&mut lfos, 1.0) - 2.0 * normal).abs() < 1e-3);
+        assert!((cycles(&mut lfos, 0.0) - normal).abs() < 1e-9);
+
+        let mut wait = |offset| {
+            lfos.move_delay([offset, 0.0]);
+            lfos.channels[0].set_delay(255 - 100);
+            lfos.channels.iter_mut().for_each(LfoChannel::trigger);
+            lfos.channels[0].wait_s
+        };
+        let knob = wait(0.0);
+        assert!((wait(20.0 / 255.0) - delay_seconds(120.0)).abs() < 1e-9);
+        assert!(wait(-1.0) == 0.0 && knob > 0.0 && wait(2.0) <= DELAY_MAX_S);
+        assert!((wait(0.0) - knob).abs() < 1e-12, "nothing stays");
     }
 }

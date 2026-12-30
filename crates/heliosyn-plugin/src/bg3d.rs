@@ -118,6 +118,7 @@ pub enum BgView {
     Filter,
     EnvLfo,
     Routing,
+    Xmod,
     Sat,
     Patches,
     Rom,
@@ -126,14 +127,15 @@ pub enum BgView {
 }
 
 impl BgView {
-    /// All 11 Heliosyn views in canonical tab-bar order.
-    pub const ALL: [Self; 11] = [
+    /// All 12 Heliosyn views in canonical tab-bar order.
+    pub const ALL: [Self; 12] = [
         Self::Home,
         Self::Vco,
         Self::Rco,
         Self::Filter,
         Self::EnvLfo,
         Self::Routing,
+        Self::Xmod,
         Self::Sat,
         Self::Patches,
         Self::Rom,
@@ -141,7 +143,7 @@ impl BgView {
         Self::Setup,
     ];
 
-    /// Maps a tab index (`0..11`) to its corresponding [`BgView`].
+    /// Maps a tab index (`0..12`) to its corresponding [`BgView`].
     #[must_use]
     pub const fn from_page(page: usize) -> Self {
         match page {
@@ -150,11 +152,12 @@ impl BgView {
             3 => Self::Filter,
             4 => Self::EnvLfo,
             5 => Self::Routing,
-            6 => Self::Sat,
-            7 => Self::Patches,
-            8 => Self::Rom,
-            9 => Self::Analyzer,
-            10 => Self::Setup,
+            6 => Self::Xmod,
+            7 => Self::Sat,
+            8 => Self::Patches,
+            9 => Self::Rom,
+            10 => Self::Analyzer,
+            11 => Self::Setup,
             _ => Self::Home,
         }
     }
@@ -351,6 +354,17 @@ const fn view_preset(view: BgView) -> ViewPreset {
                 h: 0.46,
                 d: 1.50,
             }),
+        },
+        // The whole synth from afar: XMOD is about its neighbours.
+        BgView::Xmod => ViewPreset {
+            cam_pos: [-13.0, 11.5, 19.5],
+            look_at: [0.0, -0.2, 0.0],
+            base_yaw: 0.0,
+            sway_amp: 0.05,
+            spin_speed: 0.04,
+            cutoff_alpha: 0.0,
+            hover_tilt_x: 0.0,
+            focus_box: None,
         },
         // The stereo mix output at the rear, from the side: the saturator comes after it.
         BgView::Sat => ViewPreset {

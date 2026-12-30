@@ -19,6 +19,7 @@ pub mod scenes;
 pub mod settings;
 pub mod value_entry;
 pub mod wav_rom;
+pub mod xmod;
 
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
@@ -29,9 +30,9 @@ use nih_plug::wrapper::state::ParamValue;
 use zerosize_ui::Skin;
 
 use crate::clock::HostClock;
-use crate::engine::{Control, EngineWorker, RestorePatchPayload, Shared};
+use crate::engine::{Control, EngineWorker, RestorePatchPayload, Shared, WORKER_CHUNK_FRAMES};
 use crate::params::{HeliosynParams, NUM_CC_PARAMS, PARAM_CC, PersistedPatch};
-use crate::resampler::CubicHermiteResampler;
+use crate::resampler::{CubicHermiteResampler, NATIVE_SAMPLE_RATE};
 use crate::saturation::Saturation;
 use crate::scenes::SavedScenes;
 
@@ -104,6 +105,7 @@ impl Default for HeliosynPlugin {
         let worker = EngineWorker::spawn(loaded_settings, library);
         let params = Arc::new(HeliosynParams {
             scenes: Arc::clone(&worker.shared.scenes),
+            xmod: worker.shared.xmod.clone(),
             ..HeliosynParams::default()
         });
         let last_cc_values = params.snapshot_cc_values();
@@ -211,6 +213,13 @@ impl Plugin for HeliosynPlugin {
         self.worker
             .shared
             .configure_host_buffer(buffer_config.max_buffer_size, sr);
+        let format = zerosize_xmod::Format {
+            host_rate: sr,
+            engine_rate: NATIVE_SAMPLE_RATE,
+            host_buffer: buffer_config.max_buffer_size.max(1) as usize,
+            engine_buffer: WORKER_CHUNK_FRAMES,
+        };
+        self.params.xmod.prepare(zerosize_xmod_link::studio, format);
         let lead = self.resampler.host_samples(self.worker.lead_frames());
         self.synth_latency = self.resampler.latency_samples() + lead;
         self.saturation.set_sample_rate(sr);
@@ -266,6 +275,8 @@ impl Plugin for HeliosynPlugin {
     ) -> ProcessStatus {
         self.sync_host_automation();
         self.clock.follow(context.transport());
+        self.worker
+            .send_moment(context.transport(), self.params.macros());
         self.saturation.follow(&self.params.saturation);
         // The host hears of it only when it changes.
         context.set_latency_samples(self.synth_latency + self.saturation.latency());

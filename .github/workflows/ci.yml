@@ -32,6 +32,7 @@ env:
   LINUX_DEPS: >-
     libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev
     libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-x11-dev libwayland-dev
+    libclang-dev
 
 jobs:
   check:

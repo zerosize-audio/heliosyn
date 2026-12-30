@@ -90,6 +90,14 @@ The hardware forgets both scenes when you load a preset. Here **STORE** keeps th
 
 ENV/LFO also has the arpeggiator, which steps in time with your DAW's tempo. An LFO with **CLK** on starts a new cycle on every note length you choose, such as each quarter note; between those points it runs at its own speed, as on the hardware.
 
+### XMOD
+
+The XMOD page connects Heliosyn to every other synth with [XMOD](https://github.com/zerosize-audio/mod) that runs on the same computer, also in another DAW, and to other instances of Heliosyn. The page shows them all, with everything that each one sends and takes.
+
+Press **+ ROUTE** to connect a source to a destination. Any LFO, envelope or oscillator can move any filter, pitch, level or envelope time, up to audio rate, and what arrives is added to the knob without moving it. Heliosyn also takes audio: **AUDIO IN** goes into its filter, and **EXT IN** feeds the routing source of that name. Envelopes and LFOs are those of the voice that was played last.
+
+Routes are saved with the project. Four macros, which your DAW can automate, are sources for all synths.
+
 ### Saturation
 
 The SAT page has a saturator behind the synth's output. The hardware has nothing like it, so it is off by default, and then the sound passes through untouched.
@@ -120,7 +128,7 @@ Behind the pages a dim 3D model of the synth turns to frame each one. The SETUP 
 
 - An LFO sent to the VCA without an envelope as its modifier is heard even when no key is held. The manual says the hardware does this too. In the factory bank it happens with Star Time (035) and Voxy Lady (156).
 - LFO DELAY only works with KEY on, because the delay starts with the note.
-- The plugin is an instrument with a stereo output. The hardware's external audio input isn't there yet, so EXT IN as a routing source is silent.
+- The plugin is an instrument with a stereo output. The hardware's external audio input isn't there yet, so EXT IN as a routing source is silent unless a route from the XMOD page feeds it.
 - On an Apple M4 Max it plays four notes at about 11 times real time and all eight voices at about 6 times. Intel and AMD processors haven't been measured, and an older machine may struggle.
 - macOS on Apple silicon is where this gets played and tested. The Windows, Linux and Intel Mac builds pass the automatic tests and load, but nobody has played them yet, so bug reports are welcome.
 - The plugin makes no network requests.
@@ -135,10 +143,10 @@ cd heliosyn
 cargo xtask bundle heliosyn-plugin --release    # target/bundled/heliosyn.{vst3,clap}, plus .component on macOS
 ```
 
-On Linux you also need the usual X11, Wayland and OpenGL headers:
+The build needs libclang. Apple's command line tools have it; on Windows install [LLVM](https://releases.llvm.org). On Linux you also need the usual X11, Wayland and OpenGL headers:
 
 ```sh
-sudo apt install libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt install libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-x11-dev libwayland-dev libclang-dev
 ```
 
 On macOS, `cargo xtask bundle-universal heliosyn-plugin --release` builds for both kinds of Mac, and `scripts/verify_gate.sh --install` runs the tests, then builds, signs and installs all three formats for the Mac you're on.
@@ -162,6 +170,6 @@ To release, set the version in `crates/heliosyn-plugin/Cargo.toml` and push note
 
 ## License and credits
 
-The code is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer, and the built-in waves are CC0. The libraries in `vendor/` keep their own licenses (ISC and MIT). The plugins link [vst3-sys](https://github.com/RustAudio/vst3-sys), which is GPL-3.0, and all formats come from the same binary, so the built plugins are under the GPL-3.0 as a whole. The VCOs use [cb-spmp](https://github.com/zerosize-audio/cb-spmp), the filter and VCA [exco](https://github.com/zerosize-audio/exco), the saturator [polysat](https://github.com/zerosize-audio/polysat), and the editor [zerosize-ui](https://github.com/zerosize-audio/ui). Plugin framework: [nih-plug](https://github.com/robbert-vdh/nih-plug). Audio Unit: [clap-wrapper](https://github.com/free-audio/clap-wrapper), with Apple's AudioUnitSDK.
+The code is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer, and the built-in waves are CC0. The libraries in `vendor/` keep their own licenses (ISC and MIT). The plugins link [vst3-sys](https://github.com/RustAudio/vst3-sys), which is GPL-3.0, and all formats come from the same binary, so the built plugins are under the GPL-3.0 as a whole. The VCOs use [cb-spmp](https://github.com/zerosize-audio/cb-spmp), the filter and VCA [exco](https://github.com/zerosize-audio/exco), the saturator [polysat](https://github.com/zerosize-audio/polysat), modulation between synths [zerosize-xmod](https://github.com/zerosize-audio/mod), and the editor [zerosize-ui](https://github.com/zerosize-audio/ui). Plugin framework: [nih-plug](https://github.com/robbert-vdh/nih-plug). Audio Unit: [clap-wrapper](https://github.com/free-audio/clap-wrapper), with Apple's AudioUnitSDK.
 
 Heliosyn is an independent project. It isn't made, endorsed or supported by JoMoX, so please don't ask them for help with it. It isn't connected to UVI or its PX SunBox instrument either. JoMoX and SunSyn are names of JoMoX El. Musikinstrumente GmbH, used here only to say what the plugin emulates. The OS, presets and waves are JoMoX's copyright: get them from JoMoX's website and don't redistribute them, with this plugin or without it. VST is a trademark of Steinberg Media Technologies GmbH.

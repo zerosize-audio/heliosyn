@@ -58,11 +58,13 @@ use crate::settings::{self, Settings};
 use crate::value_entry;
 use crate::wav_rom::{self, WaveImportMode};
 
-/// All 11 Heliosyn pages in canonical tab-bar order (matches `BgView::ALL`).
-pub const TAB_NAMES: [&str; 11] = [
-    "HOME", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING", "SAT", "PATCHES", "ROM", "ANALYZER",
-    "SETUP",
+/// All 12 Heliosyn pages in canonical tab-bar order (matches `BgView::ALL`).
+pub const TAB_NAMES: [&str; 12] = [
+    "HOME", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING", "XMOD", "SAT", "PATCHES", "ROM",
+    "ANALYZER", "SETUP",
 ];
+
+const XMOD_TAB: usize = 6;
 
 const RAND_SCOPES: [&str; 6] = ["ALL", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING"];
 const SCALE_PRESETS: [(&str, f32); 5] = [
@@ -860,7 +862,8 @@ impl EditorUi {
 
                 // 4. Active page body (or BYO OS onboarding screen when OS is missing on synth tabs)
                 let status = self.shared.status();
-                let show_onboarding = status == EngineStatus::NoFirmware && self.page <= 7;
+                let show_onboarding =
+                    status == EngineStatus::NoFirmware && self.page <= 8 && self.page != XMOD_TAB;
 
                 if show_onboarding {
                     self.draw_onboarding(ui, plate);
@@ -872,15 +875,16 @@ impl EditorUi {
                         3 => self.draw_filter(ui, plate, setter),
                         4 => self.draw_env_lfo(ui, plate, setter),
                         5 => self.draw_routing(ui, plate, setter),
-                        6 => {
+                        XMOD_TAB => self.draw_xmod(ui),
+                        7 => {
                             self.draw_sat(ui, plate, setter);
                             if self.params.saturation.on.value() {
                                 ctx.request_repaint_after(Duration::from_millis(16));
                             }
                         }
-                        7 => self.draw_patches(ui, plate, setter),
-                        8 => self.draw_rom(ui, plate, setter),
-                        9 => {
+                        8 => self.draw_patches(ui, plate, setter),
+                        9 => self.draw_rom(ui, plate, setter),
+                        10 => {
                             self.analyzer.show(ui, plate, &self.shared.analyzer);
                             if !self.analyzer.frozen {
                                 ctx.request_repaint_after(Duration::from_millis(16));
@@ -931,10 +935,16 @@ impl EditorUi {
                 Header::new("HELIOSYN").status(&status_line).show(
                     ui,
                     |ui| {
+                        if self.page == XMOD_TAB {
+                            return self.shared.xmod.readouts(ui);
+                        }
                         ui.add(Readout::new("PROG", &prog_str).accent(modified));
                         ui.add(Readout::new("VOICES", &voices_str).accent(voices > 0));
                     },
                     |ui| {
+                        if self.page == XMOD_TAB {
+                            return self.shared.xmod.tools(ui);
+                        }
                         if ui.add(Button::new("PANIC")).clicked() {
                             panic_clicked = true;
                         }
@@ -962,6 +972,16 @@ impl EditorUi {
         }
         if init_clicked {
             self.init_patch(setter);
+        }
+    }
+
+    /// Modulation between this synth and all others on this computer.
+    fn draw_xmod(&self, ui: &mut Ui) {
+        let rect = metrics::content_rect(ui.max_rect());
+        if !self.shared.xmod.show(ui, rect) {
+            at(ui, rect, |ui| {
+                body(ui, "XMOD starts when the host starts the synth.");
+            });
         }
     }
 
@@ -1040,7 +1060,7 @@ impl EditorUi {
             self.open_file_dialog(DialogKind::PickOs);
         }
         if setup_clicked {
-            self.page = 10; // SETUP tab
+            self.page = 11; // SETUP tab
         }
     }
 
@@ -1291,10 +1311,10 @@ impl EditorUi {
         );
         if let Some(idx) = chain_clicked {
             self.page = match idx {
-                0 => 1, // MIX -> VCO
-                1 => 3, // 4-POLE MORPH -> FILTER
-                2 => 4, // VCA -> ENV/LFO
-                _ => 9, // OUT -> ANALYZER
+                0 => 1,  // MIX -> VCO
+                1 => 3,  // 4-POLE MORPH -> FILTER
+                2 => 4,  // VCA -> ENV/LFO
+                _ => 10, // OUT -> ANALYZER
             };
         }
 
@@ -1629,7 +1649,7 @@ impl EditorUi {
             self.notice = Some(("RESTORED CC0 1.0 DEFAULT WAVE ROM".to_owned(), false));
         }
         if import_syx {
-            self.page = 7; // PATCHES tab
+            self.page = 8; // PATCHES tab
             self.open_file_dialog(DialogKind::ImportPatch);
         }
         if export_syx {
@@ -1793,7 +1813,7 @@ mod tests {
         ];
         ui.import_presets(&files, &setter);
         ui.sent();
-        ui.page = 7;
+        ui.page = 8;
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
         scale::configure(&ctx);
@@ -1866,7 +1886,7 @@ mod tests {
         click(&mut ui, 728.0, 610.0, 1, "");
         assert_eq!(ui.sent(), Vec::<String>::new());
         ui.params.persisted_patch.lock().unwrap().multi_mode = false;
-        ui.page = 7;
+        ui.page = 8;
 
         // STORE asks first and changes nothing by itself.
         let before = place.load().banks;
@@ -2044,7 +2064,7 @@ mod tests {
         }
 
         // Patches with banks: a list, the bank list, and the questions before a change
-        ui_state.page = 7;
+        ui_state.page = 8;
         ui_state.import_presets(&[preset_file(&place, "Set.syx", 0, 200)], &setter);
         for step in 0..4 {
             match step {
@@ -2067,7 +2087,7 @@ mod tests {
         std::fs::remove_dir_all(place.data).unwrap();
 
         // Patches Multi mode
-        ui_state.page = 7;
+        ui_state.page = 8;
         ui_state.params.persisted_patch.lock().unwrap().multi_mode = true;
         let raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(

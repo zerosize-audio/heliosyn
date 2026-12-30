@@ -29,6 +29,11 @@ exco = { git = "https://github.com/zerosize-audio/exco.git", branch = "main" }
 # The saturator of the SAT page, behind the synth.
 polysat = { git = "https://github.com/zerosize-audio/polysat.git", branch = "main" }
 
+# XMOD: modulation between all synths that run on this computer. Needs libclang to build.
+zerosize-xmod = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+zerosize-xmod-link = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+zerosize-xmod-ui = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+
 # Plugin framework (patched to vendor/ for zoom-aware egui-baseview, HiDPI resize grip,
 # offline render mode reporting, and warning-free Rust 1.97 builds).
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs"] }

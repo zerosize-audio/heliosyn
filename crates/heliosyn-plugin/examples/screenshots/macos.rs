@@ -546,14 +546,14 @@ pub fn main() {
         (5, 0, false, "routing.png"),
         (5, 1, false, "routing_ctrl.png"),
         (5, 2, false, "routing_vel.png"),
-        (7, 0, false, "patches.png"),
-        (7, 1, false, "patches_banks.png"),
-        (7, 2, false, "patches_store.png"),
-        (7, 3, false, "patches_remove.png"),
-        (7, 0, true, "patches_multi.png"),
-        (8, 0, false, "rom.png"),
-        (9, 0, false, "analyzer.png"),
-        (10, 0, false, "setup.png"),
+        (8, 0, false, "patches.png"),
+        (8, 1, false, "patches_banks.png"),
+        (8, 2, false, "patches_store.png"),
+        (8, 3, false, "patches_remove.png"),
+        (8, 0, true, "patches_multi.png"),
+        (9, 0, false, "rom.png"),
+        (10, 0, false, "analyzer.png"),
+        (11, 0, false, "setup.png"),
     ];
 
     let only_filter = std::env::args().nth(2);
@@ -565,8 +565,8 @@ pub fn main() {
         }
         snap.set_page(page);
         snap.set_routing_subview(routing_sub);
-        snap.set_managing_banks(page == 7 && routing_sub % 2 == 1);
-        snap.set_asking(page == 7 && routing_sub >= 2);
+        snap.set_managing_banks(page == 8 && routing_sub % 2 == 1);
+        snap.set_asking(page == 8 && routing_sub >= 2);
         snap.set_multi_mode(multi_mode);
         capture_page(
             &mut gl,
@@ -607,7 +607,7 @@ pub fn main() {
         }
         saturation.write_meters(&shared.saturation);
         let mut snap = SnapshotGui::new(Arc::new(params), Arc::clone(&shared));
-        snap.set_page(6);
+        snap.set_page(7);
         capture_page(
             &mut gl, &mut snap, &out_dir, filename, 2.0, w as u32, h as u32,
         );

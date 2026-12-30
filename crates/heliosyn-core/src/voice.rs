@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 pub use crate::vcf::FilterBank;
 use cb_spmp::exact::MOMENTS;
 
+use crate::patchbay::{Offsets, Signals};
 use crate::vcf::{Cv, Vcf};
 use crate::vco::{Circuit, SpmpVco};
 
@@ -287,6 +288,8 @@ const ROUTING_PW: f64 = 0.9;
 const ROUTING_RESO: f64 = 0.55;
 const ROUTING_VCF_IN: f64 = 0.84;
 const ROUTING_VCA: f64 = 0.045;
+/// Level of an RCO at the filter's input.
+const RCO_GAIN: f64 = 0.28;
 
 /// Gain of a routing element at amount `amt` (0..=1). Of the 630-odd routings in the factory
 /// presets none uses an amount below 28 of 255, so the element is shut there. The square law below
@@ -309,6 +312,12 @@ const ENV_FALL_TAU0: f64 = 3.70e-3;
 #[inline]
 fn env_cv_to_coeff(cv13: u16, tau0: f64, dt: f64) -> f64 {
     let x = (f64::from(cv13) * (1.0 / 8160.0)).clamp(0.0, 1.0);
+    env_knob_to_coeff(x, tau0, dt)
+}
+
+/// The same for a CV on a range of 0 to 1.
+#[inline]
+fn env_knob_to_coeff(x: f64, tau0: f64, dt: f64) -> f64 {
     fast_one_minus_exp_neg(dt / (tau0 * fast_exp2(13.287_712_38 * x)))
 }
 
@@ -485,6 +494,10 @@ pub struct AnalogVoice {
     vco1_restart: bool,
     /// The four routing elements decoded from `latch`.
     routing: [RoutingSlot; 4],
+    /// Somebody outside the synth listens to the VCOs' pulses.
+    pulse_heard: bool,
+    /// Key triggers since the synth started.
+    triggers: u32,
     /// An active routing element taps the previous voice's VCOs.
     taps_prev_voice: bool,
     /// An active routing element taps the pink noise.
@@ -556,6 +569,8 @@ impl AnalogVoice {
             gates_rose: 0,
             vco1_restart: false,
             routing: [RoutingSlot::default(); 4],
+            pulse_heard: false,
+            triggers: 0,
             taps_prev_voice: false,
             taps_noise: false,
             pan_cv: 128,
@@ -785,6 +800,29 @@ impl AnalogVoice {
             && (self.latch[8] & 0x0F) == 0x0F
     }
 
+    /// Keeps the VCOs' pulses up to date for somebody outside the synth.
+    pub(crate) fn set_pulse_heard(&mut self, heard: bool) {
+        if heard != self.pulse_heard {
+            self.pulse_heard = heard;
+            self.refresh_routing();
+        }
+    }
+
+    /// What can be heard of the card outside the synth, with its RCOs and LFOs.
+    pub(crate) fn signals(&self, rco: [f64; 2], lfo: [f64; 2]) -> Signals {
+        Signals {
+            sounds: !self.was_idle,
+            triggers: self.triggers,
+            vco_saw: [self.vco1.raw_out, self.vco2.raw_out],
+            vco_pulse: [self.vco1.raw_pulse, self.vco2.raw_pulse],
+            rco,
+            noise: self.last_noise,
+            env: [self.last_env1, self.last_env2],
+            lfo,
+            key: [self.cv_f[cv::VC1PI], self.cv_f[cv::VC2PI]],
+        }
+    }
+
     /// Re-reads the routing latches and notes which signals the active elements tap, so that
     /// voices without them do not pay for them.
     fn refresh_routing(&mut self) {
@@ -794,8 +832,8 @@ impl AnalogVoice {
         let vco2_pulse = taps(|r| (!r.s2_off && r.src2 == 1) || r.modifier == 2);
         let prev_voice = taps(|r| (!r.s1_off && r.src1 == 5) || (!r.s2_off && r.src2 == 5));
         let noise = taps(|r| !r.s1_off && r.src1 == 6);
-        self.vco1.sense_pulse = vco1_pulse;
-        self.vco2.sense_pulse = vco2_pulse;
+        self.vco1.sense_pulse = vco1_pulse || self.pulse_heard;
+        self.vco2.sense_pulse = vco2_pulse || self.pulse_heard;
         self.taps_prev_voice = prev_voice;
         self.taps_noise = noise;
     }
@@ -897,6 +935,7 @@ impl AnalogVoice {
         [lfo1, lfo2]: [f64; 2],
         prev_saws: [f64; 2],
         pink: f64,
+        offsets: &Offsets,
     ) -> [f64; 8] {
         let mut dest_mod = [0.0f64; 8];
         // Panel order of the four LED columns, which is the index the firmware latches. The
@@ -919,7 +958,7 @@ impl AnalogVoice {
             env2,
             self.cv_f[cv::VC2PI],
             BIPOLAR * prev_saws[1],
-            0.0, // Ext In: the plugin has no audio input
+            BIPOLAR * offsets.ext_in, // from other synths: the plugin has no audio input
             BIPOLAR * lfo2,
         ];
         let modifiers = [
@@ -933,10 +972,10 @@ impl AnalogVoice {
             lfo2,
         ];
         let amts = [
-            self.cv_s[cv::R1AMT],
-            self.cv_s[cv::R2AMT],
-            self.cv_s[cv::R3AMT],
-            self.cv_s[cv::R4AMT],
+            (self.cv_s[cv::R1AMT] + offsets.cv[cv::R1AMT]).clamp(0.0, 1.0),
+            (self.cv_s[cv::R2AMT] + offsets.cv[cv::R2AMT]).clamp(0.0, 1.0),
+            (self.cv_s[cv::R3AMT] + offsets.cv[cv::R3AMT]).clamp(0.0, 1.0),
+            (self.cv_s[cv::R4AMT] + offsets.cv[cv::R4AMT]).clamp(0.0, 1.0),
         ];
         for (slot, amt) in self.routing.iter().zip(amts) {
             let gain = routing_gain(amt);
@@ -954,6 +993,41 @@ impl AnalogVoice {
             dest_mod[usize::from(slot.dest & 7)] += sum * m * gain;
         }
         dest_mod
+    }
+
+    /// Runs both envelopes for one step. Where `offsets` move a time or level, it holds for this step only.
+    #[inline]
+    fn step_envelopes(&mut self, offsets: &[f64; 32]) -> [f64; 2] {
+        let env1_gate = (self.latch[2] & 0x40) != 0;
+        let env2_gate = (self.latch[2] & 0x80) != 0;
+        let rose = std::mem::take(&mut self.gates_rose);
+        self.triggers = self.triggers.wrapping_add(u32::from(rose != 0));
+        let (cvs, dt) = (&self.cv_f, self.dt);
+        let step = |env: &mut AnalogEnvelope, first: usize, gate, gate_rose| {
+            let moved = &offsets[first..first + 4];
+            if moved.iter().all(|x| *x == 0.0) {
+                return env.step(gate, gate_rose);
+            }
+            let kept = (env.a_att, env.a_dec, env.sus_level, env.a_rel);
+            let cv = |i: usize| (cvs[first + i] + moved[i]).clamp(0.0, 1.0);
+            env.a_att = env_knob_to_coeff(cv(0), ENV_ATTACK_TAU0, dt);
+            env.a_dec = env_knob_to_coeff(cv(1), ENV_FALL_TAU0, dt);
+            env.sus_level = cv(2);
+            env.a_rel = env_knob_to_coeff(cv(3), ENV_FALL_TAU0, dt);
+            let level = env.step(gate, gate_rose);
+            (env.a_att, env.a_dec, env.sus_level, env.a_rel) = kept;
+            level
+        };
+        [
+            step(&mut self.env1, cv::E1ATT, env1_gate, (rose & 0x40) != 0),
+            step(&mut self.env2, cv::E2ATT, env2_gate, (rose & 0x80) != 0),
+        ]
+    }
+
+    /// [`Self::smooth_cv`] with what is added from outside.
+    #[inline(always)]
+    fn moved_cv(&mut self, ch: usize, offsets: &Offsets) -> f64 {
+        (self.smooth_cv(ch) + offsets.cv[ch]).clamp(0.0, 1.0)
     }
 
     #[inline(always)]
@@ -974,7 +1048,7 @@ impl AnalogVoice {
     }
 
     /// Renders one stereo `(left, right)` host sample of the cards in the bitmask `active`. A card
-    /// that has gone quiet for good is taken out of it.
+    /// that has gone quiet for good is taken out of it. `offsets` come from outside the synth.
     ///
     /// `feed` gives what the rest of the synth sends to a card. The cards' filters run together, after
     /// everything that a card can hear of its neighbour.
@@ -983,6 +1057,7 @@ impl AnalogVoice {
         cards: &mut [Self; NUM_VOICES],
         filters: &mut FilterBank,
         active: &mut u8,
+        offsets: &Offsets,
         feed: impl Fn(usize) -> Feed,
     ) -> (f64, f64) {
         let (mut slow, mut fast) = (0u8, 0u8);
@@ -995,7 +1070,7 @@ impl AnalogVoice {
                 }
             }
         }
-        let mut sounding = Self::drive_filters::<2>(cards, slow, FAST_STEPS - 1, &feed);
+        let mut sounding = Self::drive_filters::<2>(cards, slow, FAST_STEPS - 1, offsets, &feed);
         let mut amped = filters.slow.process(cards, sounding);
         if fast == 0 {
             // puts those to sleep that were fast until now
@@ -1003,7 +1078,7 @@ impl AnalogVoice {
         } else {
             let mut steps = [[0.0; FAST_STEPS]; NUM_VOICES];
             for s in 0..FAST_STEPS {
-                let heard = Self::drive_filters::<1>(cards, fast, s, &feed);
+                let heard = Self::drive_filters::<1>(cards, fast, s, offsets, &feed);
                 for (steps, [y]) in steps.iter_mut().zip(filters.fast.process(cards, heard)) {
                     steps[s] = y;
                 }
@@ -1022,7 +1097,7 @@ impl AnalogVoice {
                 *active &= !(1 << v);
             }
             if sounding >> v & 1 == 1 {
-                let (left, right) = card.pan_out(amped);
+                let (left, right) = card.pan_out(amped, offsets.pan);
                 sum.0 += left;
                 sum.1 += right;
             }
@@ -1037,6 +1112,7 @@ impl AnalogVoice {
         cards: &mut [Self; NUM_VOICES],
         which: u8,
         at: usize,
+        offsets: &Offsets,
         feed: &impl Fn(usize) -> Feed,
     ) -> u8 {
         (0..NUM_VOICES)
@@ -1045,7 +1121,10 @@ impl AnalogVoice {
                 let prev_saws = Self::previous_voice_saws(cards, v);
                 let Feed { rco, lfo, near_one } = feed(v);
                 let rco = rco.map(|quarters| quarters[at]);
-                heard | u8::from(cards[v].drive_filter::<TICKS>(rco, lfo, near_one, prev_saws)) << v
+                heard
+                    | u8::from(
+                        cards[v].drive_filter::<TICKS>(rco, lfo, near_one, prev_saws, offsets),
+                    ) << v
             })
     }
 
@@ -1073,13 +1152,10 @@ impl AnalogVoice {
         lfo: [f64; 2],
         near_one: bool,
         prev_saws: [f64; 2],
+        offsets: &Offsets,
     ) -> bool {
         // 1. Update Analog RC Envelopes 1 & 2 from firmware gate bits (`0x44<6:7>`).
-        let env1_gate = (self.latch[2] & 0x40) != 0;
-        let env2_gate = (self.latch[2] & 0x80) != 0;
-        let rose = std::mem::take(&mut self.gates_rose);
-        let env1_contour = self.env1.step(env1_gate, (rose & 0x40) != 0);
-        let env2 = self.env2.step(env2_gate, (rose & 0x80) != 0);
+        let [env1_contour, env2] = self.step_envelopes(&offsets.cv);
         self.last_env1 = env1_contour;
         // Envelope 1 Polarity (`0x45<7>`, CC 88 2/3 `eg_inv`): the attack closes the filter.
         let env1 = if (self.latch[3] & 0x80) != 0 {
@@ -1119,22 +1195,22 @@ impl AnalogVoice {
 
         // Smooth audio-path S&H CVs (zero overhead when steady-state; eliminates zipper clicks
         // during Filter Morph, Pan LFO, Assignable Controllers, and DAW automation).
-        let vc1_pw = self.smooth_cv(cv::VC1PW);
-        let vc2_pw = self.smooth_cv(cv::VC2PW);
-        let vc1_lv = self.smooth_cv(cv::VC1LV);
-        let vc2_lv = self.smooth_cv(cv::VC2LV);
-        let rc1_lv = self.smooth_cv(cv::RC1LV);
-        let rc2_lv = self.smooth_cv(cv::RC2LV);
-        let noi_lv = self.smooth_cv(cv::NOILV);
+        let vc1_pw = self.moved_cv(cv::VC1PW, offsets);
+        let vc2_pw = self.moved_cv(cv::VC2PW, offsets);
+        let vc1_lv = self.moved_cv(cv::VC1LV, offsets);
+        let vc2_lv = self.moved_cv(cv::VC2LV, offsets);
+        let rc1_lv = self.moved_cv(cv::RC1LV, offsets);
+        let rc2_lv = self.moved_cv(cv::RC2LV, offsets);
+        let noi_lv = self.moved_cv(cv::NOILV, offsets);
         let cut_cv = self.smooth_cv(cv::CUTOF);
-        let res_cv = self.smooth_cv(cv::RESON);
-        let fe_amt = self.smooth_cv(cv::FEAMT);
-        let ve_amt = self.smooth_cv(cv::VEAMT);
-        let ky_trc = self.smooth_cv(cv::KYTRC);
-        let p0_f = self.smooth_cv(cv::POLE1);
-        let p1_f = self.smooth_cv(cv::POLE2);
-        let p2_f = self.smooth_cv(cv::POLE3);
-        let p3_f = self.smooth_cv(cv::POLE4);
+        let res_cv = self.moved_cv(cv::RESON, offsets);
+        let fe_amt = self.moved_cv(cv::FEAMT, offsets);
+        let ve_amt = self.moved_cv(cv::VEAMT, offsets);
+        let ky_trc = self.moved_cv(cv::KYTRC, offsets);
+        let p0_f = self.moved_cv(cv::POLE1, offsets);
+        let p1_f = self.moved_cv(cv::POLE2, offsets);
+        let p2_f = self.moved_cv(cv::POLE3, offsets);
+        let p3_f = self.moved_cv(cv::POLE4, offsets);
         if !r_all_off {
             let _ = self.smooth_cv(cv::R1AMT);
             let _ = self.smooth_cv(cv::R2AMT);
@@ -1159,7 +1235,7 @@ impl AnalogVoice {
             [0.0f64; 8]
         } else {
             let pink = share * pink.iter().sum::<f64>();
-            self.eval_routing([rco1, rco2], [env1, env2], lfo, prev_saws, pink)
+            self.eval_routing([rco1, rco2], [env1, env2], lfo, prev_saws, pink, offsets)
         };
 
         // 3. Drive CB-SPMP VCO 1 & VCO 2 from PIC17C44 CVs + Routing FM/PW/Sync!
@@ -1176,15 +1252,17 @@ impl AnalogVoice {
         let vco2_saw = !vco2_pulse;
         let vco2_hard_sync = (l3 & 0x40) != 0;
 
-        let f1 = if dest_mod[0] == 0.0 {
+        let fm1 = dest_mod[0] * VCO_FM_OCT + offsets.pitch[0];
+        let f1 = if fm1 == 0.0 {
             self.vco1_base_hz
         } else {
-            self.vco1_base_hz * fast_exp2((dest_mod[0] * VCO_FM_OCT).clamp(-6.0, 6.0))
+            self.vco1_base_hz * fast_exp2(fm1.clamp(-6.0, 6.0))
         };
-        let f2 = if dest_mod[1] == 0.0 {
+        let fm2 = dest_mod[1] * VCO_FM_OCT + offsets.pitch[1];
+        let f2 = if fm2 == 0.0 {
             self.vco2_base_hz
         } else {
-            self.vco2_base_hz * fast_exp2((dest_mod[1] * VCO_FM_OCT).clamp(-6.0, 6.0))
+            self.vco2_base_hz * fast_exp2(fm2.clamp(-6.0, 6.0))
         };
 
         let pw1 = (vc1_pw + dest_mod[2] * ROUTING_PW).clamp(0.05, 0.95);
@@ -1220,7 +1298,10 @@ impl AnalogVoice {
 
         let g_noi = noi_lv * 0.25;
         let hiss = if mix_pink { pink } else { white }.map(|n| n * g_noi);
-        let sampled = rco1 * rc1_lv * 0.28 + rco2 * rc2_lv * 0.28 + dest_mod[6] * ROUTING_VCF_IN;
+        let sampled = rco1 * rc1_lv * RCO_GAIN
+            + rco2 * rc2_lv * RCO_GAIN
+            + dest_mod[6] * ROUTING_VCF_IN
+            + offsets.filter_in * RCO_GAIN;
         let (from, last_hiss) = self
             .prev_input
             .replace((sampled, hiss[TICKS - 1]))
@@ -1238,7 +1319,8 @@ impl AnalogVoice {
             cutoff_oct: cut_cv * CUTOFF_OCT
                 + env1 * fe_amt * FILTER_ENV_OCT
                 + self.key_oct * ky_trc
-                + dest_mod[4] * CUTOFF_OCT,
+                + dest_mod[4] * CUTOFF_OCT
+                + offsets.cutoff,
             poles: [p0_f, p1_f, p2_f, p3_f],
             resonance: (res_cv + dest_mod[5] * ROUTING_RESO).clamp(0.0, 1.0),
             switches: self.filter_switches(near_one),
@@ -1246,7 +1328,8 @@ impl AnalogVoice {
 
         // 6. VCA. Routed signals add to the fixed Envelope 2 path, as at every other destination.
         // The gain follows the square of Envelope 2, fitted to a recording of "Snarussel".
-        let vca_gain = (env2 * env2 * ve_amt + dest_mod[7] * ROUTING_VCA).clamp(0.0, 1.5);
+        let vca_gain =
+            (env2 * env2 * ve_amt + dest_mod[7] * ROUTING_VCA + offsets.vca).clamp(0.0, 1.5);
         self.vcf.finish_input(white, vca_gain);
         true
     }
@@ -1254,10 +1337,12 @@ impl AnalogVoice {
     /// Takes the two samples behind the VCA to the host's rate (half-band decimator, `-92.5 dB`) and
     /// pans them.
     #[inline]
-    fn pan_out(&mut self, [older, newer]: [f64; 2]) -> (f64, f64) {
+    fn pan_out(&mut self, [older, newer]: [f64; 2], offset: f64) -> (f64, f64) {
         let voice_sig = self.decim.decimate(older, newer);
 
-        let (left_target, right_target) = pan_lut()[usize::from(self.pan_cv)];
+        let pan = (f64::from(self.pan_cv) + 255.0 * offset).clamp(0.0, 255.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (left_target, right_target) = pan_lut()[pan.round() as usize];
         if left_target.to_bits() != self.pan_l_s.to_bits() {
             self.pan_l_s += self.cv_smooth_a * (left_target - self.pan_l_s);
             self.pan_r_s += self.cv_smooth_a * (right_target - self.pan_r_s);
@@ -1340,7 +1425,7 @@ mod tests {
         let mut v = AnalogVoice::new(0, 44_100.0); // all CVs zero: fast attack, no sustain
         let run = |v: &mut AnalogVoice, n: usize| {
             (0..n).fold(0.0f64, |peak, _| {
-                v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2]);
+                v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2], &Offsets::NONE);
                 peak.max(v.last_env2)
             })
         };
@@ -1435,7 +1520,7 @@ mod tests {
                         if n == hold {
                             v.write_mmio(2, 0x0000);
                         }
-                        v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2]);
+                        v.drive_filter::<2>([0.0; 2], [0.0; 2], false, [0.0; 2], &Offsets::NONE);
                         let level = if env == 1 { v.last_env1 } else { v.last_env2 };
                         let hz = 261.63 * (VCO_FM_OCT * level).exp2();
                         let high_byte = (4e6 / hz) as u32 >> 8;
@@ -1580,7 +1665,8 @@ mod tests {
                 lfo: [lfo1, 0.0],
                 ..Feed::default()
             };
-            let (y, _) = AnalogVoice::step_all(&mut cards, &mut filters, &mut 1, feed);
+            let (y, _) =
+                AnalogVoice::step_all(&mut cards, &mut filters, &mut 1, &Offsets::NONE, feed);
             if i >= 11_025 {
                 sum += y * y;
             }
@@ -1611,7 +1697,8 @@ mod tests {
         let mut sum = 0.0;
         for i in 0..66_150 {
             let feed = |_| Feed::default();
-            let (y, _) = AnalogVoice::step_all(&mut cards, &mut filters, &mut 1, feed);
+            let (y, _) =
+                AnalogVoice::step_all(&mut cards, &mut filters, &mut 1, &Offsets::NONE, feed);
             if i >= 22_050 {
                 sum += y * y;
             }

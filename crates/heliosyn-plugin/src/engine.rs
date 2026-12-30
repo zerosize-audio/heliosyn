@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crossbeam_queue::ArrayQueue;
 use heliosyn_core::morph::{Morph, Scene};
 use heliosyn_core::{FirmwareImage, HeliosynEngine, SingleEdit};
+use nih_plug::prelude::Transport;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::banks::{Id, Place};
@@ -23,6 +24,7 @@ use crate::resampler::NATIVE_SAMPLE_RATE;
 use crate::saturation::SaturationMeters;
 use crate::scenes::{SavedScenes, Single};
 use crate::settings::Settings;
+use crate::xmod::{Moment, Patched, Renderer, Seat};
 
 /// Power-of-two capacity of the lock-free stereo analyzer ring (`~341 ms` @ 48 kHz).
 pub const ANALYZER_RING_LEN: usize = 16_384;
@@ -35,7 +37,7 @@ pub const AUDIO_RING_FRAMES: usize = 8_192;
 /// `initialize()` for larger host buffer sizes.
 pub const TARGET_FILL_FRAMES: usize = 1_536;
 /// Worker render chunk size (frames, ~1.45 ms @ 44.1 kHz).
-const WORKER_CHUNK_FRAMES: usize = 64;
+pub(crate) const WORKER_CHUNK_FRAMES: usize = 64;
 /// Bounded lock-free control queue capacity (zero heap allocations on the audio thread).
 const CONTROL_QUEUE_CAP: usize = 2_048;
 
@@ -184,6 +186,8 @@ pub enum Control {
     Midi([u8; 3], u8),
     /// MIDI clock of the song.
     Clock(Tick),
+    /// Where the song is, for XMOD.
+    Moment(Moment),
     /// Set the arpeggiator.
     SetArpeggiator(Arpeggiator),
     /// Raw SysEx message forwarded into the PIC17C44 USART RX FIFO.
@@ -277,6 +281,8 @@ pub struct Shared {
     /// What the synth last put into `scenes`, which the host may have replaced since.
     pub(crate) playing_scenes: Mutex<Option<SavedScenes>>,
     pub preset_revision: AtomicU64,
+    /// The synth's place in XMOD, as the project saves it.
+    pub xmod: Seat,
     /// The bank of the library in NVRAM, or the one to put there when the OS boots.
     pub open_bank: Mutex<Option<Id>>,
     /// Where the library of banks is.
@@ -322,6 +328,7 @@ impl Shared {
             scenes: Arc::default(),
             playing_scenes: Mutex::new(None),
             preset_revision: AtomicU64::new(0),
+            xmod: Seat::default(),
             open_bank: Mutex::new(None),
             place,
             multi_presets: Mutex::new(vec![init_patch::multi(); os_files::NUM_MULTIS]),
@@ -485,8 +492,18 @@ impl EngineWorker {
     /// Enqueues a command that takes effect [`Self::lead_frames`] after the frame popped last, no
     /// matter when the worker thread gets to it. Neither locks nor allocates (audio thread).
     pub fn send_timed(&self, command: Control) {
-        let frame = self.played + self.lead_frames() as u64;
-        let _ = self.shared.timed.push((frame, command));
+        let _ = self.shared.timed.push((self.next_input(), command));
+    }
+
+    /// The frame that the synth renders for what the host sends now.
+    fn next_input(&self) -> u64 {
+        self.played + self.lead_frames() as u64
+    }
+
+    /// Tells the synth where the song is at the start of this buffer. Neither locks nor allocates (audio thread).
+    pub fn send_moment(&self, transport: &Transport, macros: [f32; 4]) {
+        let moment = Moment::new(self.next_input(), transport, macros);
+        self.send_timed(Control::Moment(moment));
     }
 }
 
@@ -508,7 +525,8 @@ fn worker_loop(
     shutdown: &AtomicBool,
     mut settings: Settings,
 ) {
-    let mut engine = HeliosynEngine::new(NATIVE_SAMPLE_RATE);
+    let mut engine = Patched::from(HeliosynEngine::new(NATIVE_SAMPLE_RATE));
+    let mut xmod = Renderer::default();
     engine.set_master_tuning_hz(f64::from(settings.tuning_hz));
     engine.set_fast_modulation(settings.fast_modulation);
 
@@ -575,6 +593,7 @@ fn worker_loop(
                                     }
                                     _ => {}
                                 }
+                                xmod.midi(remapped);
                                 engine.send_midi(&remapped[..n]);
                                 shared.midi_rx_count.fetch_add(1, Ordering::Relaxed);
                             }
@@ -584,6 +603,7 @@ fn worker_loop(
                         }
                     }
                 }
+                Control::Moment(moment) => xmod.moment = moment,
                 Control::Clock(tick) => engine.midi_clock(tick.index, tick.starts),
                 Control::SetArpeggiator(arpeggiator) => engine.set_arpeggiator(arpeggiator.into()),
                 Control::SysEx(msg) => {
@@ -755,17 +775,20 @@ fn worker_loop(
                         .unwrap_or_else(PoisonError::into_inner) = String::from("Init Single");
                 }
                 Control::Panic => {
+                    xmod.midi([0xB0, 123, 0]);
                     engine.control_change(0, 123, 0);
                     audition_active = false;
                 }
                 Control::Audition(on) => {
                     if on && !audition_active {
                         for &note in &[48u8, 55, 60, 64] {
+                            xmod.midi([0x90, note, 108]);
                             engine.note_on(0, note, 108);
                         }
                         audition_active = true;
                     } else if !on && audition_active {
                         for &note in &[48u8, 55, 60, 64] {
+                            xmod.midi([0x80, note, 0]);
                             engine.note_off(0, note, 0);
                         }
                         audition_active = false;
@@ -858,7 +881,8 @@ fn worker_loop(
         let buffered_frames = AUDIO_RING_FRAMES.saturating_sub(free_slots);
         if buffered_frames < target_fill && free_slots >= WORKER_CHUNK_FRAMES {
             let t0 = Instant::now();
-            engine.render_stereo(&mut left, &mut right);
+            xmod.follow(&shared.xmod);
+            xmod.render(&mut engine, rendered, [&mut left, &mut right]);
             let elapsed = t0.elapsed().as_secs_f64();
 
             if let Ok(mut chunk) = producer.write_chunk_uninit(WORKER_CHUNK_FRAMES) {
