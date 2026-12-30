@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use nih_plug_egui::egui;
 use zerosize_ui::metrics;
-use zerosize_xmod::Address;
 use zerosize_xmod::conformance::{Conformance, id_list};
+use zerosize_xmod::{Address, RouteState};
 
 use super::*;
 use crate::engine::{Control, EngineWorker};
@@ -169,6 +169,50 @@ fn an_lfo_moves_the_filter_of_another_synth_and_the_project_remembers_it() {
     let mut slots: Vec<Slot> = saved.iter().map(open).collect();
     assert_ne!(run(&mut slots, 400), plain);
     assert_eq!(save(&slots), saved);
+}
+
+/// Everything that can be connected in a circle: a synth and itself, and two that modulate each other.
+#[test]
+fn synths_in_a_loop_stay_within_limits_and_recover() {
+    const LOOPS: [(&str, &str, f32); 8] = [
+        ("vco1_saw", "filter_in", 4.0),
+        ("xmod.audio", "filter_in", 4.0),
+        ("xmod.audio", "cutoff", 10.0),
+        ("vco2_pulse", "vco1_pitch", 60.0),
+        ("xmod.audio", "vca", 1.0),
+        ("env1", "env1_attack", 1.0),
+        ("lfo1", "lfo1_speed", 7.0),
+        ("xmod.audio", "ext_in", 2.0),
+    ];
+    let loudest = |out: &[f32]| out.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+    for with_itself in [true, false] {
+        let play = || {
+            let studio = Studio::loopback();
+            let mut slots = pair(&studio);
+            slots[0].panel().tick();
+            for (from, to, depth) in LOOPS {
+                for i in 0..2 {
+                    let source = if with_itself { i } else { 1 - i };
+                    let route = (slots[source].port(from), slots[i].port(to));
+                    slots[i].panel().connect(route.0, route.1, depth).unwrap();
+                }
+            }
+            let looped = run(&mut slots, 1000);
+            let status = slots[0].panel().status();
+            assert_eq!(status.len(), 2 * LOOPS.len());
+            assert!(status.iter().all(|route| route.state == RouteState::Live));
+            slots[0].panel().mute_all(true);
+            slots[1].panel().mute_all(true);
+            (looped, run(&mut slots, 1000))
+        };
+        let (looped, after) = play();
+        assert!(looped.iter().chain(&after).all(|x| x.is_finite()));
+        assert!(loudest(&looped) < 4.0, "{}", loudest(&looped));
+        // The key is still held, and the synth plays it.
+        let end = loudest(&after[after.len() / 2..]);
+        assert!(end > 0.001 && end < 1.0, "{end}");
+        assert_eq!(play(), (looped, after), "the same every time");
+    }
 }
 
 #[test]
