@@ -357,3 +357,25 @@ of = "route\\1\\..*"
 
 [gates.kick] # nothing here drives, and a VCO alone reaches -21 dBFS
 loud = [-20, 0]
+
+# --- What `breed` keeps apart -------------------------------------------------------------------
+
+[kinds.snare]
+brightness = [1200, 2200, 3600]
+length = [0.14, 0.24]
+lowmid = [0.15, 0.4]
+
+[kinds.percussion]
+brightness = [700, 1200, 2200]
+length = [0.1, 0.2]
+movement = [120, 400]
+
+[kinds.ambient]
+brightness = [300, 600, 1200]
+movement = [60, 200]
+tail = [0.3, 0.6]
+
+[kinds.keys]
+brightness = [500, 1000, 1800]
+length = [0.5, 0.9]
+movement = [80, 250]
