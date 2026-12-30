@@ -24,3 +24,4 @@ private-os/
 *.wav
 *.WAV
 .DS_Store
+/.igfx-factory/

@@ -759,6 +759,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
 name = "emath"
 version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1104,6 +1110,7 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_json",
+ "zerosize-randomize",
  "zerosize-ui",
 ]
 
@@ -2202,6 +2209,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
+name = "rayon"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2543,7 +2570,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -3522,9 +3549,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zerosize-randomize"
+version = "0.1.0"
+source = "git+https://github.com/zerosize-audio/randomize.git?branch=main#99cc6b908b4021ff6ea2c316e636e112acdabdf5"
+dependencies = [
+ "egui",
+ "rayon",
+ "serde",
+ "serde_json",
+ "zerosize-ui",
+]
+
+[[package]]
 name = "zerosize-ui"
 version = "0.1.0"
-source = "git+https://github.com/zerosize-audio/ui.git?branch=main#e18a8ffa6f6d0d913702bd86af13df3029d2dbe7"
+source = "git+https://github.com/zerosize-audio/ui.git?branch=main#280d9488ce9060cb26aaf00d6101518090ce2850"
 dependencies = [
  "egui",
 ]
