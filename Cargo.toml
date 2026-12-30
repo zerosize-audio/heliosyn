@@ -56,6 +56,9 @@ strip = "none"
 # egui-baseview that honours egui's zoom factor (vendor/egui-baseview/README.md), and
 # nih_plug / nih_plug_egui with public resize request, HiDPI-correct window resizing,
 # and offline render mode fixes (vendor/nih_plug_egui/README.md, vendor/nih_plug/README.md).
+[patch."https://github.com/RustAudio/baseview.git"]
+baseview = { path = "vendor/baseview" }
+
 [patch."https://github.com/BillyDM/egui-baseview.git"]
 egui-baseview = { path = "vendor/egui-baseview" }
 

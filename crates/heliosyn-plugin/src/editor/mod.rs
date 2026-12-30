@@ -399,46 +399,44 @@ impl EditorUi {
         }
 
         let slot = Arc::clone(&self.dialog);
-        // IMPORTANT: Do NOT wrap `.pick_file()` / `.save_file()` in an `async { ... }` block!
-        // `rfd::AsyncFileDialog::{pick_file,save_file}` creates and presents the macOS panel
-        // eagerly when called. Wrapping it in a lazy `async` block would defer panel creation
-        // into `poll_dialogs()` inside baseview's draw callback, crashing the DAW on macOS.
+        // Use `zerosize_dialog`, not `rfd` itself: rfd opens the macOS panel where it is called, and
+        // inside baseview's draw callback, or when macOS has no panel to give, that ends the DAW.
         let file_name = match kind {
             DialogKind::ExportBank(id) => syx_file_name(&self.bank_name(id)),
             _ => syx_file_name(&self.patch_name_buf),
         };
         let make = move || -> DialogFuture {
             match kind {
-                DialogKind::PickOs => one(rfd::AsyncFileDialog::new()
+                DialogKind::PickOs => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Choose the OS file (SUNOS_202.MID / .syx / .bin / .zip)")
                     .add_filter("OS file", &["mid", "syx", "bin", "zip"])
                     .pick_file()),
-                DialogKind::PickWaveRom => one(rfd::AsyncFileDialog::new()
+                DialogKind::PickWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Choose Heliosyn Waveset or Wave ROM (.mid / .syx / .zip / .bin)")
                     .add_filter("Heliosyn Waves", &["mid", "syx", "zip", "bin", "rom"])
                     .pick_file()),
-                DialogKind::ImportWav => one(rfd::AsyncFileDialog::new()
+                DialogKind::ImportWav => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Import .WAV into Heliosyn RCO Wave Flash")
                     .add_filter("WAV Audio", &["wav"])
                     .pick_file()),
-                DialogKind::ExportWaveRom => one(rfd::AsyncFileDialog::new()
+                DialogKind::ExportWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Export Custom 8-Bank Heliosyn RCO Wave ROM (.bin)")
                     .set_file_name("heliosyn_custom_wave_rom.bin")
                     .add_filter("Wave ROM", &["bin"])
                     .save_file()),
                 DialogKind::ImportPatch => {
-                    let dialog = rfd::AsyncFileDialog::new()
+                    let dialog = zerosize_dialog::AsyncFileDialog::new()
                         .set_title("Import Heliosyn Presets (.mid / .syx / .zip)")
                         .add_filter("Heliosyn Presets", &["mid", "syx", "zip", "bin"])
                         .pick_files();
                     Box::pin(async { dialog.await.unwrap_or_default() })
                 }
-                DialogKind::ExportPatch => one(rfd::AsyncFileDialog::new()
+                DialogKind::ExportPatch => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Export Heliosyn Single Patch (.syx)")
                     .set_file_name(file_name)
                     .add_filter("SysEx", &["syx"])
                     .save_file()),
-                DialogKind::ExportBank(_) => one(rfd::AsyncFileDialog::new()
+                DialogKind::ExportBank(_) => one(zerosize_dialog::AsyncFileDialog::new()
                     .set_title("Export Heliosyn Bank (.syx)")
                     .set_file_name(file_name)
                     .add_filter("SysEx", &["syx"])
