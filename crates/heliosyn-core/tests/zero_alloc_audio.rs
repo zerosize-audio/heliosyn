@@ -3,22 +3,27 @@
 //! `Tms320c25`) — required for `nih_plug`'s `assert_process_allocs` safety check.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use heliosyn_core::HeliosynEngine;
 use heliosyn_core::lfo::LfoCoProc;
 use heliosyn_core::loader::{FirmwareImage, discover_local_firmware};
+use heliosyn_core::patchbay::Offsets;
 use heliosyn_core::vco::{Circuit, SILENT_PAIR, SpmpKernel, SpmpVco};
 use heliosyn_core::voice::{AnalogVoice, Feed, FilterBank};
 
 struct CountingAlloc;
 
-static COUNTING: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Per thread: the test runner allocates on a thread of its own at the same time.
+    static COUNTING: Cell<bool> = const { Cell::new(false) };
+}
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if COUNTING.load(Ordering::Relaxed) {
+        if COUNTING.get() {
             ALLOCS.fetch_add(1, Ordering::Relaxed);
         }
         unsafe { System.alloc(layout) }
@@ -29,7 +34,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if COUNTING.load(Ordering::Relaxed) {
+        if COUNTING.get() {
             ALLOCS.fetch_add(1, Ordering::Relaxed);
         }
         unsafe { System.realloc(ptr, layout, new_size) }
@@ -59,7 +64,7 @@ fn audio_hot_path_performs_zero_heap_allocations() {
     let mut lfo = LfoCoProc::new();
 
     ALLOCS.store(0, Ordering::SeqCst);
-    COUNTING.store(true, Ordering::SeqCst);
+    COUNTING.set(true);
     let mut acc = 0.0f64;
     for i in 0..4_410u32 {
         // Sweep 110 Hz -> 2,400 Hz with a moving pulse width
@@ -79,10 +84,11 @@ fn audio_hot_path_performs_zero_heap_allocations() {
         let (first, second) = kernel.push_pair(&mix);
         acc += first + second;
         lfo.step_sample(1.0 / 44_100.0);
-        let (left, right) = AnalogVoice::step_all(&mut cards, &mut filters, &mut 0xFF, feed);
+        let (left, right) =
+            AnalogVoice::step_all(&mut cards, &mut filters, &mut 0xFF, &Offsets::NONE, feed);
         acc += left + right;
     }
-    COUNTING.store(false, Ordering::SeqCst);
+    COUNTING.set(false);
     let standalone_allocs = ALLOCS.load(Ordering::SeqCst);
     assert!(acc.is_finite());
     assert_eq!(
@@ -102,7 +108,7 @@ fn audio_hot_path_performs_zero_heap_allocations() {
     let mut br = [0.0f32; 256];
 
     ALLOCS.store(0, Ordering::SeqCst);
-    COUNTING.store(true, Ordering::SeqCst);
+    COUNTING.set(true);
 
     // 8-voice chord spanning low + high range (> 1200 Hz) + live CCs + Note Off release
     let notes: [u8; 8] = [48, 55, 60, 64, 67, 72, 84, 96];
@@ -125,7 +131,7 @@ fn audio_hot_path_performs_zero_heap_allocations() {
         eng.render_stereo(&mut bl, &mut br);
     }
 
-    COUNTING.store(false, Ordering::SeqCst);
+    COUNTING.set(false);
     let engine_allocs = ALLOCS.load(Ordering::SeqCst);
     assert_eq!(
         engine_allocs, 0,
