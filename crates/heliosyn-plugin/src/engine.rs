@@ -422,6 +422,10 @@ pub struct EngineWorker {
     pub consumer: Consumer<[f32; 2]>,
     /// Frames taken from `consumer` so far.
     played: u64,
+    /// Frames that commands wait on top of the lead, while a route moves the synth.
+    wait: u64,
+    /// The frame of the last CC that waited.
+    late_until: u64,
     worker_thread: Thread,
     shutdown: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
@@ -455,6 +459,8 @@ impl EngineWorker {
             shared,
             consumer,
             played: 0,
+            wait: 0,
+            late_until: 0,
             worker_thread,
             shutdown,
             join: Some(join),
@@ -489,7 +495,13 @@ impl EngineWorker {
         self.shared.target_fill_frames.load(Ordering::Relaxed) + WORKER_CHUNK_FRAMES
     }
 
-    /// Enqueues a command that takes effect [`Self::lead_frames`] after the frame popped last, no
+    /// Makes everything from the host this many frames later, so that what the other synths send
+    /// arrives on time.
+    pub fn set_wait(&mut self, frames: u64) {
+        self.wait = frames;
+    }
+
+    /// Enqueues a command that takes effect [`Self::lead_frames`] and the wait after the frame popped last, no
     /// matter when the worker thread gets to it. Neither locks nor allocates (audio thread).
     pub fn send_timed(&self, command: Control) {
         let _ = self.shared.timed.push((self.next_input(), command));
@@ -497,12 +509,23 @@ impl EngineWorker {
 
     /// The frame that the synth renders for what the host sends now.
     fn next_input(&self) -> u64 {
-        self.played + self.lead_frames() as u64
+        self.played + self.lead_frames() as u64 + self.wait
+    }
+
+    /// Enqueues a CC edit from the host (audio thread). While the synth waits, it goes with the notes, and so does
+    /// the first one after that if others are still on their way.
+    pub fn send_cc(&mut self, cc: u8, value: u8) {
+        if self.wait > 0 || self.next_input() < self.late_until {
+            self.late_until = self.late_until.max(self.next_input());
+            self.send_timed(Control::ControlChange { cc, value });
+        } else {
+            self.shared.send_cc_rt(cc, value);
+        }
     }
 
     /// Tells the synth where the song is at the start of this buffer. Neither locks nor allocates (audio thread).
-    pub fn send_moment(&self, transport: &Transport, macros: [f32; 4]) {
-        let moment = Moment::new(self.next_input(), transport, macros);
+    pub fn send_moment(&self, transport: &Transport, macros: [f32; 4], offline: bool) {
+        let moment = Moment::new(self.next_input(), transport, macros, offline);
         self.send_timed(Control::Moment(moment));
     }
 }
@@ -1567,6 +1590,46 @@ mod tests {
             multi_peak > 0.005,
             "expected audible silicon output in 8-Part Multi Mode, peak={multi_peak}"
         );
+    }
+
+    /// Frames that the host had taken when the worker got its `count`th message.
+    fn played_until(worker: &mut EngineWorker, count: u64) -> u64 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while worker.shared.midi_rx_count.load(Ordering::Relaxed) < count {
+            assert!(Instant::now() < deadline, "message {count}");
+            if worker.pop_stereo().is_none() {
+                worker.wake_rt();
+                thread::sleep(Duration::from_micros(200));
+            }
+        }
+        worker.played
+    }
+
+    #[test]
+    fn while_the_synth_waits_notes_and_controllers_are_late_together() {
+        let mut worker = EngineWorker::spawn(Settings::default(), no_library());
+        // As before without a wait: a controller at once, a note after the lead.
+        worker.send_cc(74, 1);
+        assert_eq!(played_until(&mut worker, 1), 0);
+        assert!(worker.shared.timed.is_empty());
+
+        let (start, wait) = (worker.played, 20_000);
+        worker.set_wait(wait);
+        worker.send_timed(Control::Midi([0x90, 60, 100], 3));
+        worker.send_cc(74, 2);
+        // The wait is over, but the controllers keep their order.
+        worker.set_wait(0);
+        worker.send_cc(74, 3);
+        let due = start + wait;
+        let played = played_until(&mut worker, 2);
+        assert!((due - 64..due + 3_000).contains(&played), "{played}");
+        played_until(&mut worker, 4);
+        while worker.next_input() < worker.late_until {
+            worker.pop_stereo();
+        }
+        assert!(worker.shared.timed.is_empty());
+        worker.send_cc(74, 4);
+        assert!(worker.shared.timed.is_empty(), "at once again");
     }
 
     #[test]

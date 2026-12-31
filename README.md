@@ -98,6 +98,8 @@ Press **+ ROUTE** to connect a source to a destination. Any LFO, envelope or osc
 
 Routes are saved with the project. Four macros, which your DAW can automate, are sources for all synths.
 
+While a route moves Heliosyn, it adds a little latency, a host buffer and 4 ms, and reports it to your DAW, so notes and modulation are both on time when the song plays. Played live, it answers that much later. Without such a route nothing changes. Routes in a loop, such as two synths that move each other, stay about a buffer late, and the page shows it. Logic Pro and GarageBand may need the plugin reloaded after the first route is added or the last one removed.
+
 ### Saturation
 
 The SAT page has a saturator behind the synth's output. The hardware has nothing like it, so it is off by default, and then the sound passes through untouched.

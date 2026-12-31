@@ -28,6 +28,7 @@ use std::sync::{Arc, PoisonError};
 use nih_plug::prelude::*;
 use nih_plug::wrapper::state::ParamValue;
 use zerosize_ui::Skin;
+use zerosize_xmod::Wait;
 
 use crate::clock::HostClock;
 use crate::engine::{Control, EngineWorker, RestorePatchPayload, Shared, WORKER_CHUNK_FRAMES};
@@ -50,10 +51,13 @@ pub struct HeliosynPlugin {
     saturation: Saturation,
     /// The delay of the synth itself, without the saturator, in host samples.
     synth_latency: u32,
+    host_rate: f64,
     last_cc_values: [i32; NUM_CC_PARAMS],
     last_extra_cc: [i32; 5],
     host_state: HostState,
     clock: HostClock,
+    /// While a route moves the synth, it plays this much later, so that the route arrives on time.
+    wait: Wait,
 }
 
 /// The patch and knobs that the synth last took over from the plugin's saved state.
@@ -116,10 +120,12 @@ impl Default for HeliosynPlugin {
             resampler: CubicHermiteResampler::new(44_100.0),
             saturation: Saturation::new(44_100.0),
             synth_latency: 0,
+            host_rate: 44_100.0,
             last_cc_values,
             last_extra_cc,
             host_state: HostState::default(),
             clock: HostClock::default(),
+            wait: Wait::default(),
         }
     }
 }
@@ -127,6 +133,15 @@ impl Default for HeliosynPlugin {
 impl HeliosynPlugin {
     fn shared(&self) -> Arc<Shared> {
         Arc::clone(&self.worker.shared)
+    }
+
+    /// Takes over how long the synth has to wait for what modulates it, and returns the latency.
+    fn follow_wait(&mut self) -> u32 {
+        let wait = self.wait.frames();
+        let native = f64::from(wait) * NATIVE_SAMPLE_RATE / self.host_rate;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        self.worker.set_wait(native.round() as u64);
+        self.synth_latency + self.saturation.latency() + wait
     }
 
     /// Forwards any DAW-automated `IntParam` changes to the PIC17C44 USART via real MIDI CCs
@@ -139,7 +154,7 @@ impl HeliosynPlugin {
             let v = self.params.cc_slot(i).value().clamp(0, 127);
             if v != self.last_cc_values[i] {
                 self.last_cc_values[i] = v;
-                self.worker.shared.send_cc_rt(cc, v as u8);
+                self.worker.send_cc(cc, v as u8);
                 any = true;
             }
         }
@@ -148,7 +163,7 @@ impl HeliosynPlugin {
             let v = param.value().clamp(0, 127);
             if v != self.last_extra_cc[i] {
                 self.last_extra_cc[i] = v;
-                self.worker.shared.send_cc_rt(cc, v as u8);
+                self.worker.send_cc(cc, v as u8);
                 any = true;
             }
         }
@@ -205,6 +220,7 @@ impl Plugin for HeliosynPlugin {
         context: &mut impl InitContext<Self>,
     ) -> bool {
         let sr = f64::from(buffer_config.sample_rate);
+        self.host_rate = sr;
         self.resampler.set_host_rate(sr);
         self.worker
             .shared
@@ -219,12 +235,12 @@ impl Plugin for HeliosynPlugin {
             host_buffer: buffer_config.max_buffer_size.max(1) as usize,
             engine_buffer: WORKER_CHUNK_FRAMES,
         };
-        self.params.xmod.prepare(zerosize_xmod_link::studio, format);
+        self.wait = self.params.xmod.prepare(zerosize_xmod_link::studio, format);
         let lead = self.resampler.host_samples(self.worker.lead_frames());
         self.synth_latency = self.resampler.latency_samples() + lead;
         self.saturation.set_sample_rate(sr);
         self.saturation.reset(&self.params.saturation);
-        context.set_latency_samples(self.synth_latency + self.saturation.latency());
+        context.set_latency_samples(self.follow_wait());
 
         // Pre-fill ring buffer briefly if already booted so block 0 has zero underruns.
         if self.worker.shared.status() == crate::engine::EngineStatus::Running {
@@ -273,15 +289,15 @@ impl Plugin for HeliosynPlugin {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        self.sync_host_automation();
-        self.clock.follow(context.transport());
-        self.worker
-            .send_moment(context.transport(), self.params.macros());
         self.saturation.follow(&self.params.saturation);
         // The host hears of it only when it changes.
-        context.set_latency_samples(self.synth_latency + self.saturation.latency());
-
+        context.set_latency_samples(self.follow_wait());
+        self.sync_host_automation();
         let is_offline = context.process_mode() == ProcessMode::Offline;
+        self.clock.follow(context.transport());
+        self.worker
+            .send_moment(context.transport(), self.params.macros(), is_offline);
+
         let mut next_event = context.next_event();
         let mut had_underrun = false;
 
