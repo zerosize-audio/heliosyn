@@ -386,10 +386,10 @@ of = "route\\1\\..*"
 # crackle, whistle, fall, held_fall, shell and deep_mid_key are measured in train.py.
 
 [gates.kick]
-loud = [-18, 0]
-end_pitch = [40, 60]
+loud = [-19, 0]
+end_pitch = [38, 61]
 # Deep and round for Berlin, or driven until it's all there is for hardtechno.
-either = [{ drive = [-26, -8], body_ms = [160, 420], drop_ms = [8, 90] }, { drive = [-7, 6], loud = [-15, 0], body_ms = [110, 420] }]
+either = [{ drive = [-28, -6.5], body_ms = [140, 450], drop_ms = [6, 100] }, { drive = [-7.5, 6], loud = [-16, 0], body_ms = [100, 450] }]
 drive = [-34, 6]
 
 [gates.snare]
