@@ -99,12 +99,19 @@ move = { "rco\\.fm" = 0.06, "noise\\.level" = 0.06 }
 # --- What can't be heard ------------------------------------------------------------------------
 # An oscillator at level 0 may still be the source of a routing, so it has no rule here.
 
+# Routing 4 keeps its amount: its default is more than [tuning.neutral] lets a tuned sound have.
 [[inaudible]]
-when = { id = "route(\\d)\\.to", equals = 0 }
+when = { id = "route([123])\\.to", equals = 0 }
 reset = "route\\1\\..*"
 [[inaudible]]
-when = [{ id = "route(\\d)\\.source1", equals = 0 }, { id = "route\\1.source2", equals = 0 }]
+when = { id = "route4\\.to", equals = 0 }
+reset = "route4\\.(source.|by)"
+[[inaudible]]
+when = [{ id = "route([123])\\.source1", equals = 0 }, { id = "route\\1.source2", equals = 0 }]
 reset = "route\\1\\.(by|amount)"
+[[inaudible]]
+when = [{ id = "route4\\.source1", equals = 0 }, { id = "route4.source2", equals = 0 }]
+reset = "route4\\.by"
 [[inaudible]] # one wave, nothing to run through
 when = [{ id = "rco1\\.loop", equals = 0 }, { id = "rco2.loop", equals = 0 }]
 reset = "rco\\.(loop_start|sample_start|fine_loop)"
