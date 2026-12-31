@@ -325,14 +325,23 @@ fn the_page_draws_in_the_skin_of_the_synth() {
     };
     let mut shown = false;
     for _ in 0..3 {
-        let output = ctx.run(input(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let mut output = ctx.run_ui(input(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 slots[1].seat.readouts(ui);
                 slots[1].seat.tools(ui);
                 shown = slots[1].seat.show(ui, metrics::content_rect(canvas));
             });
         });
-        assert!(shown && output.shapes.len() > 50);
+        let texts = output.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        });
+        let texts: Vec<_> = texts.collect();
+        for text in ["2 SYNTHS", "THIS SYNTH", "LFO 1", "MUTE ALL ROUTES"] {
+            assert!(shown && texts.contains(&text), "{text}: {texts:?}");
+        }
+        // egui wants to see that they were taken.
+        output.textures_delta.clear();
     }
     // Dropping the page and the panel is what takes a synth out of the studio.
     let first = slots.swap_remove(0);

@@ -268,7 +268,7 @@ impl EditorUi {
                 );
                 let resp = ui.interact(
                     rect,
-                    ui.id().with(("rom_quick_slot", self.rom_bank, w_idx)),
+                    ui.scope_id().with(("rom_quick_slot", self.rom_bank, w_idx)),
                     Sense::click(),
                 );
                 let active = usize::from(self.rom_wave) == w_idx;

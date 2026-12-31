@@ -11,7 +11,6 @@ use super::EditorUi;
 use crate::bg3d::BgView;
 use crate::engine::Shared;
 use crate::params::HeliosynParams;
-use crate::scale;
 
 struct SnapshotGuiContext;
 
@@ -60,7 +59,6 @@ impl SnapshotGui {
     pub fn new(params: Arc<HeliosynParams>, shared: Arc<Shared>) -> Self {
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        scale::configure(&ctx);
         let ui = EditorUi::new(params, shared);
         Self {
             ctx,
@@ -109,9 +107,6 @@ impl SnapshotGui {
 
     /// Runs one full editor frame at `time_s` with `native_ppp` backing scale (e.g. `2.0` Retina).
     pub fn run_frame(&mut self, time_s: f64, native_ppp: f32) -> egui::FullOutput {
-        let zoom = scale::fit(self.ui.params.editor_state.size());
-        self.ctx.options_mut(|o| o.zoom_factor = zoom);
-
         let mut viewports = egui::ViewportIdMap::default();
         viewports.insert(
             ViewportId::ROOT,
@@ -134,8 +129,8 @@ impl SnapshotGui {
 
         let setter = ParamSetter::new(&self.gui_ctx);
         let ui = &mut self.ui;
-        self.ctx.run(raw, |ctx| {
-            ui.draw(ctx, &setter);
+        self.ctx.run_ui(raw, |root| {
+            ui.draw(root, &setter);
         })
     }
 }

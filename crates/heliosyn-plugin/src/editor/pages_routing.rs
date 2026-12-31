@@ -91,7 +91,7 @@ impl EditorUi {
                 pos2(x0 + i as f32 * (card_w + gap), 220.0),
                 vec2(card_w, 72.0),
             );
-            let resp = ui.interact(rect, ui.id().with(("rout_card", i)), Sense::click());
+            let resp = ui.interact(rect, ui.scope_id().with(("rout_card", i)), Sense::click());
             let selected = self.routing_slot == i;
             let s = patch.routing_slots[i];
             let active = s[3] != 0 && s[2] != 0 && (s[0] != 0 || s[1] != 0);
