@@ -396,67 +396,51 @@ impl EditorUi {
             return;
         }
 
-        let slot = Arc::clone(&self.dialog);
         // Use `zerosize_dialog`, not `rfd` itself: rfd opens the macOS panel where it is called, and
         // inside baseview's draw callback, or when macOS has no panel to give, that ends the DAW.
         let file_name = match kind {
             DialogKind::ExportBank(id) => syx_file_name(&self.bank_name(id)),
             _ => syx_file_name(&self.patch_name_buf),
         };
-        let make = move || -> DialogFuture {
-            match kind {
-                DialogKind::PickOs => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Choose the OS file (SUNOS_202.MID / .syx / .bin / .zip)")
-                    .add_filter("OS file", &["mid", "syx", "bin", "zip"])
-                    .pick_file()),
-                DialogKind::PickWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Choose Heliosyn Waveset or Wave ROM (.mid / .syx / .zip / .bin)")
-                    .add_filter("Heliosyn Waves", &["mid", "syx", "zip", "bin", "rom"])
-                    .pick_file()),
-                DialogKind::ImportWav => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Import .WAV into Heliosyn RCO Wave Flash")
-                    .add_filter("WAV Audio", &["wav"])
-                    .pick_file()),
-                DialogKind::ExportWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Custom 8-Bank Heliosyn RCO Wave ROM (.bin)")
-                    .set_file_name("heliosyn_custom_wave_rom.bin")
-                    .add_filter("Wave ROM", &["bin"])
-                    .save_file()),
-                DialogKind::ImportPatch => {
-                    let dialog = zerosize_dialog::AsyncFileDialog::new()
-                        .set_title("Import Heliosyn Presets (.mid / .syx / .zip)")
-                        .add_filter("Heliosyn Presets", &["mid", "syx", "zip", "bin"])
-                        .pick_files();
-                    Box::pin(async { dialog.await.unwrap_or_default() })
-                }
-                DialogKind::ExportPatch => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Heliosyn Single Patch (.syx)")
-                    .set_file_name(file_name)
-                    .add_filter("SysEx", &["syx"])
-                    .save_file()),
-                DialogKind::ExportBank(_) => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Heliosyn Bank (.syx)")
-                    .set_file_name(file_name)
-                    .add_filter("SysEx", &["syx"])
-                    .save_file()),
+        let future: DialogFuture = match kind {
+            DialogKind::PickOs => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Choose the OS file (SUNOS_202.MID / .syx / .bin / .zip)")
+                .add_filter("OS file", &["mid", "syx", "bin", "zip"])
+                .pick_file()),
+            DialogKind::PickWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Choose Heliosyn Waveset or Wave ROM (.mid / .syx / .zip / .bin)")
+                .add_filter("Heliosyn Waves", &["mid", "syx", "zip", "bin", "rom"])
+                .pick_file()),
+            DialogKind::ImportWav => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Import .WAV into Heliosyn RCO Wave Flash")
+                .add_filter("WAV Audio", &["wav"])
+                .pick_file()),
+            DialogKind::ExportWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Custom 8-Bank Heliosyn RCO Wave ROM (.bin)")
+                .set_file_name("heliosyn_custom_wave_rom.bin")
+                .add_filter("Wave ROM", &["bin"])
+                .save_file()),
+            DialogKind::ImportPatch => {
+                let dialog = zerosize_dialog::AsyncFileDialog::new()
+                    .set_title("Import Heliosyn Presets (.mid / .syx / .zip)")
+                    .add_filter("Heliosyn Presets", &["mid", "syx", "zip", "bin"])
+                    .pick_files();
+                Box::pin(async { dialog.await.unwrap_or_default() })
             }
+            DialogKind::ExportPatch => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Heliosyn Single Patch (.syx)")
+                .set_file_name(file_name)
+                .add_filter("SysEx", &["syx"])
+                .save_file()),
+            DialogKind::ExportBank(_) => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Heliosyn Bank (.syx)")
+                .set_file_name(file_name)
+                .add_filter("SysEx", &["syx"])
+                .save_file()),
         };
 
-        #[cfg(target_os = "macos")]
-        {
-            dispatch2::DispatchQueue::main().exec_async(move || {
-                let future = make();
-                *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                    Some(PendingDialog { kind, future });
-            });
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(PendingDialog {
-                kind,
-                future: make(),
-            });
-        }
+        *self.dialog.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(PendingDialog { kind, future });
     }
 
     fn poll_dialogs(&mut self, ctx: &egui::Context, setter: &ParamSetter) {
@@ -467,8 +451,6 @@ impl EditorUi {
         let done: Option<(DialogKind, Vec<PathBuf>)> = {
             let mut guard = self.dialog.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(pending) = guard.as_mut() else {
-                // Dispatched to the main queue; keep repainting until the future arrives.
-                ctx.request_repaint_after(Duration::from_millis(100));
                 return;
             };
             let mut cx = Context::from_waker(Waker::noop());
@@ -823,7 +805,8 @@ impl EditorUi {
         patch.words_array() != ref_w
     }
 
-    fn draw(&mut self, ctx: &egui::Context, setter: &ParamSetter) {
+    fn draw(&mut self, root: &mut Ui, setter: &ParamSetter) {
+        let ctx = &root.ctx().clone();
         scale::apply_zoom(ctx, &self.params.editor_state);
         self.poll_dialogs(ctx, setter);
         self.sync_library();
@@ -846,7 +829,7 @@ impl EditorUi {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 // 1. Faceplate ground fill & 1 px architectural border
                 let plate = faceplate(ui);
 
@@ -1109,7 +1092,7 @@ impl EditorUi {
                     let prev_pct = (self.rand_amount * 100.0).round() as i32;
                     let alt_held = ui.input(|i| i.modifiers.alt);
                     let resp = ui.add(AmountSlider::new(&mut self.rand_amount));
-                    let pre = value_entry::before_press(ui, &resp, prev_pct);
+                    let pre = entry::before_press(ui, &resp, prev_pct);
                     if alt_held && resp.clicked() {
                         self.rand_amount = 0.25;
                     }
@@ -1649,11 +1632,10 @@ pub fn create(params: Arc<HeliosynParams>, shared: Arc<Shared>) -> Option<Box<dy
         ui_state,
         |ctx, state| {
             zerosize_ui::install(ctx, crate::HELIOSYN_SKIN);
-            scale::configure(ctx);
             state.bg3d.reset_gl_context();
         },
-        |ctx, setter, state| {
-            state.draw(ctx, setter);
+        |ui, setter, state| {
+            state.draw(ui, setter);
         },
     )
 }
@@ -1794,7 +1776,6 @@ mod tests {
         ui.page = 7;
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        scale::configure(&ctx);
         let mut time = 0.0;
         let mut click = |ui: &mut EditorUi, x: f32, y: f32, times: usize, typed: &str| {
             let at = pos2(x, y);
@@ -1821,7 +1802,8 @@ mod tests {
                     events,
                     ..egui::RawInput::default()
                 };
-                let _ = ctx.run(raw, |c| ui.draw(c, &setter));
+                ctx.run_ui(raw, |root| ui.draw(root, &setter))
+                    .drop_without_applying_deltas();
             }
         };
 
@@ -1997,7 +1979,6 @@ mod tests {
     fn headless_all_pages_and_submodes_render_cleanly_with_heliosyn_skin() {
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        scale::configure(&ctx);
         assert_eq!(Skin::current(&ctx), crate::HELIOSYN_SKIN);
 
         let (mut ui_state, place) = test_editor("pages");
@@ -2015,7 +1996,8 @@ mod tests {
                 time: Some(page as f64 * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(
                 !out.shapes.is_empty(),
                 "page {page} ({tab_name}) emitted no shapes",
@@ -2034,7 +2016,8 @@ mod tests {
                 time: Some(2.0 + sub as f64 * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(
                 !out.shapes.is_empty(),
                 "routing subview {sub} emitted no shapes"
@@ -2059,7 +2042,8 @@ mod tests {
                 time: Some(2.5 + f64::from(step) * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(!out.shapes.is_empty(), "patches step {step} is empty");
         }
         std::fs::remove_dir_all(place.data).unwrap();
@@ -2075,7 +2059,8 @@ mod tests {
             time: Some(3.0),
             ..egui::RawInput::default()
         };
-        let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+        let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+        out.textures_delta.clear();
         assert!(
             !out.shapes.is_empty(),
             "patches multi mode emitted no shapes"

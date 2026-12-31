@@ -21,11 +21,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.15"
 # rfd's file dialogs, without the ways they can take the host down on macOS.
-zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "30f02211a15aecdfe0c393cf6c44730598fdbfe5" }
+zerosize-dialog = { git = "https://github.com/zerosize-audio/ui.git", branch = "main" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Dispatch native file dialogs on the main queue outside baseview's draw callback.
-dispatch2 = "0.3"
 # The Audio Unit, around the CLAP. Older versions refuse to resize the window.
 clap-wrapper = { version = "0.18", default-features = false, features = ["auv2", "parallel"] }
 

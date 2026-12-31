@@ -32,7 +32,7 @@ pub fn deep_knob(
     size: KnobSize,
     signed: bool,
     format: Option<&dyn Fn(i32) -> String>,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
 ) -> bool {
     let mut knob = Knob::new(value, range)
         .label(label)
@@ -57,7 +57,7 @@ pub fn named_stepper(
     stored: i32,
     width: f32,
     format: &dyn Fn(i32) -> String,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
 ) -> bool {
     let mut changed = false;
 
@@ -95,7 +95,7 @@ pub fn draw_typed_pill(
     default: i32,
     width: f32,
     format: &dyn Fn(i32) -> String,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
 ) -> bool {
     let mut changed = false;
 
