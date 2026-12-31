@@ -138,7 +138,7 @@ of = "route\\1\\..*"
 # How much an error matters; 2 unless said otherwise, 9 for choices, 28 for tuning.
 [weights]
 "vco[12]\\.octave|rco[12]\\.octave" = 40
-"rco[12]\\.wave" = 40 # the next wave may be another sound altogether
+"rco[12]\\.wave" = 90 # the next wave may be another sound altogether
 "rco\\.bank" = 20
 "rco[12]\\.loop" = 30
 "env2\\.attack" = 6

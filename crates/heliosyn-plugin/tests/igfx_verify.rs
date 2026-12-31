@@ -1,8 +1,12 @@
 //! What has to hold for RANDOM. See `zerosize_randomize::checks`.
 //!
-//! The tests that listen need JoMoX's OS and pass without it.
+//! The tests that listen need the synth's OS and pass without it.
 
-#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::float_cmp // settings are whole numbers
+)]
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -88,10 +92,30 @@ fn settings_are_read_as_they_were_written() {
             let values = model.generate(category, &mut rng);
             let mut words = init_patch::single();
             apply_igfx_params_scoped(&mut words, &values, 0);
+            let written = |id: &str| {
+                let at = PARAMS
+                    .iter()
+                    .position(|p| p.id == id)
+                    .expect("it is listed");
+                values[at].round()
+            };
+            // One bit turns a whole routing off: without a BY, a TO or a source, it has none.
+            let is_off = |routing: &str| {
+                let part = |name: &str| written(&format!("{routing}.{name}"));
+                part("by") == 0.0
+                    || part("to") == 0.0
+                    || (part("source1") == 0.0 && [0.0, 7.0].contains(&part("source2")))
+            };
             for ((p, wrote), read) in PARAMS.iter().zip(&values).zip(extract_igfx_params(&words)) {
-                // The external input is silent, so it is written as OFF.
-                let silent = p.id.ends_with("source2") && *wrote == 7.0 && read == 0.0;
-                assert!(silent || wrote.round() == read, "{}: {wrote} {read}", p.id);
+                let wrote = wrote.round();
+                let off = match p.id.split_once('.') {
+                    // The external input is silent, so it is written as OFF.
+                    Some((_, "source2")) => wrote == 7.0,
+                    Some((routing, "by" | "to")) => is_off(routing),
+                    _ => false,
+                };
+                let expected = if off { 0.0 } else { wrote };
+                assert!(read == expected, "{}: {wrote} {read}", p.id);
             }
         }
     }

@@ -1,6 +1,6 @@
 //! Plays patches for the training of RANDOM. See `zerosize_randomize::harness`.
 //!
-//! It needs JoMoX's OS, from `private-os/SUNOS_202.MID` or the path in `SYNTH_FW_PATH`.
+//! It needs the synth's OS, from `private-os/SUNOS_202.MID` or the path in `SYNTH_FW_PATH`.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 

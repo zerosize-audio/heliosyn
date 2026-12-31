@@ -364,11 +364,139 @@ pub fn manifest_json() -> String {
 }
 
 // ---- Printed by `randomizer install` ---------------------------------------------------------
-//GENERATED
+// From `randomizer install`; the model and these belong together.
 pub const IGFX_PARAM_COUNT: usize = 82;
-pub const IGFX_SCHEMA_HASH: u64 = 0;
+pub const IGFX_SCHEMA_HASH: u64 = 0x031F_8B9A_B696_B7FE;
 pub const IGFX_SCOPES: [&str; 6] = ["ALL", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING"];
 pub const IGFX_SLOTS: usize = 128;
 pub const IGFX_RACKS: usize = 1;
-pub const OCTAVE_PARAMS: &[OctaveParam] = &[];
-pub const NEUTRAL_PARAMS: &[NeutralParam] = &[];
+pub const OCTAVE_PARAMS: &[OctaveParam] = &[
+    OctaveParam {
+        index: 2,
+        center: 0.0,
+        step: 12.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // vco2.tune
+];
+pub const NEUTRAL_PARAMS: &[NeutralParam] = &[
+    NeutralParam {
+        index: 3,
+        value: 16.0,
+        within: 16.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // vco2.detune
+    NeutralParam {
+        index: 19,
+        value: 0.0,
+        within: 2.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // rco1.fine
+    NeutralParam {
+        index: 20,
+        value: 0.0,
+        within: 2.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // rco2.fine
+    NeutralParam {
+        index: 65,
+        value: 5.0,
+        within: 2.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // route1.to
+    NeutralParam {
+        index: 70,
+        value: 5.0,
+        within: 2.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // route2.to
+    NeutralParam {
+        index: 75,
+        value: 5.0,
+        within: 2.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // route3.to
+    NeutralParam {
+        index: 81,
+        value: 12.0,
+        within: 12.0,
+        categories: &[0, 1, 2, 3, 4, 6, 7],
+    }, // route4.amount
+    NeutralParam {
+        index: 50,
+        value: 71.0,
+        within: 9.0,
+        categories: &[2, 7],
+    }, // env2.release
+    NeutralParam {
+        index: 62,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route1.source1
+    NeutralParam {
+        index: 63,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route1.source2
+    NeutralParam {
+        index: 67,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route2.source1
+    NeutralParam {
+        index: 68,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route2.source2
+    NeutralParam {
+        index: 72,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route3.source1
+    NeutralParam {
+        index: 73,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route3.source2
+    NeutralParam {
+        index: 77,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route4.source1
+    NeutralParam {
+        index: 78,
+        value: 3.5,
+        within: 3.5,
+        categories: &[6],
+    }, // route4.source2
+    NeutralParam {
+        index: 64,
+        value: 3.0,
+        within: 3.0,
+        categories: &[6],
+    }, // route1.by
+    NeutralParam {
+        index: 69,
+        value: 3.0,
+        within: 3.0,
+        categories: &[6],
+    }, // route2.by
+    NeutralParam {
+        index: 74,
+        value: 3.0,
+        within: 3.0,
+        categories: &[6],
+    }, // route3.by
+    NeutralParam {
+        index: 79,
+        value: 3.0,
+        within: 3.0,
+        categories: &[6],
+    }, // route4.by
+];

@@ -3,10 +3,11 @@
 use std::sync::PoisonError;
 
 use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::Ui;
-use zerosize_randomize::ui::{IgfxUiState, draw_igfx_controls};
+use nih_plug_egui::egui::{Align2, Pos2, Rect, Ui, vec2};
+use zerosize_randomize::ui::{IgfxActions, IgfxUiState, draw_igfx_controls};
+use zerosize_ui::{Segment, Skin, Type, metrics, paint_tracked, text};
 
-use super::EditorUi;
+use super::{EditorUi, at};
 use crate::engine::{Control, RestorePatchPayload, extract_ccs_from_words};
 use crate::igfx_map::{
     IGFX_SCOPES, apply_igfx_params_scoped, extract_igfx_params, scope_has_filter, start_afresh,
@@ -18,6 +19,11 @@ use crate::scenes::SavedScenes;
 const UNDO_STEPS: usize = 32;
 /// Knobs that belong to the instrument and not to a sound: its volume and its external input.
 const OF_THE_INSTRUMENT: [usize; 2] = [7, 13];
+
+/// Between the two rows of controls.
+const ROW_GAP: f32 = 16.0;
+/// Where SCOPE starts, to the right of the TYPE box.
+const SCOPE_X: f32 = 393.0;
 
 /// A whole patch, with its knobs and the scenes of its filter.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,10 +97,34 @@ impl EditorUi {
         self.undo_stack.push(self.snapshot());
     }
 
-    /// Draws the controls and does what they say.
-    pub(super) fn draw_random(&mut self, ui: &mut Ui, setter: &ParamSetter) {
+    /// Draws the controls from `origin` and does what they say.
+    pub(super) fn draw_random(&mut self, ui: &mut Ui, origin: Pos2, setter: &ParamSetter) {
         let can_undo = !self.undo_stack.is_empty();
-        let clicked = draw_igfx_controls(ui, &mut self.igfx, &IGFX_SCOPES, can_undo);
+        let mut clicked = IgfxActions::default();
+        at(ui, Rect::from_min_size(origin, vec2(760.0, 88.0)), |ui| {
+            ui.spacing_mut().item_spacing.y = ROW_GAP;
+            // SCOPE has too many parts for the space that these controls have for it.
+            clicked = draw_igfx_controls(ui, &mut self.igfx, &[], can_undo);
+        });
+        let y = origin.y + metrics::BUTTON_H + ROW_GAP + metrics::BUTTON_H / 2.0;
+        let x = origin.x + SCOPE_X;
+        paint_tracked(
+            ui.painter(),
+            Pos2::new(x, y),
+            Align2::LEFT_CENTER,
+            "SCOPE",
+            Type::CAPTION,
+            Skin::current(ui.ctx()).ink_2(),
+        );
+        // The segment puts its text under its middle. Here it stands beside text that is centred.
+        let up = text::center_for_baseline(text::row_baseline(y), Type::SEGMENT) - y;
+        let place = Rect::from_min_size(
+            Pos2::new(x + 78.0, y - text::row_baseline(0.0) - 8.0 - up),
+            vec2(520.0, metrics::BUTTON_H),
+        );
+        at(ui, place, |ui| {
+            ui.add(Segment::new(&mut self.igfx.scope, &IGFX_SCOPES).gap(metrics::SPACE_6));
+        });
         if clicked.generate {
             self.randomize(setter);
         }
@@ -186,6 +216,12 @@ mod tests {
         sound.patch.clone().pack_words(&sound.knobs, &sound.extra)
     }
 
+    /// The sound with what a test has changed in it, packed as the editor packs it.
+    fn edited(mut sound: Snapshot) -> Snapshot {
+        sound.patch.pack_words(&sound.knobs, &sound.extra);
+        sound
+    }
+
     #[test]
     fn undo_brings_back_the_whole_patch() {
         let (mut ui, _) = test_editor("undo");
@@ -241,6 +277,7 @@ mod tests {
             Morph::default(),
             FilterState::from_bytes([9; 11]),
         ));
+        let now = edited(now);
         let old = words(&now);
         for scope in 1..IGFX_SCOPES.len() {
             ui.igfx.scope = scope;
@@ -258,7 +295,9 @@ mod tests {
             );
             let changed = |other: bool| {
                 (PARAMS.iter().zip(from.iter().zip(&to)))
-                    .filter(|(p, (a, b))| (usize::from(p.scope) != scope) == other && a != b)
+                    .filter(|(p, (a, b))| {
+                        (usize::from(p.scope) != scope) == other && a.to_bits() != b.to_bits()
+                    })
                     .map(|(p, _)| p.id)
                     .collect::<Vec<_>>()
             };
@@ -281,6 +320,7 @@ mod tests {
         now.patch.glide_on = true;
         now.patch.deep.vel_matrix[0].amount = 40;
         now.patch.deep.key_mode = 2;
+        let now = edited(now);
         ui.igfx.category = IgfxCategory::Pad;
         let pad = new_sound(&mut ui.igfx, now.clone()).patch;
         assert!(!pad.glide_on);
