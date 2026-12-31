@@ -85,6 +85,8 @@ fn the_manifest_is_the_one_in_the_code() {
 
 #[test]
 fn settings_are_read_as_they_were_written() {
+    // With an OS, onto its initial patch, whichever test runs first.
+    booted();
     let model = load_model();
     let mut rng = zerosize_randomize::IgfxRng::new(4);
     for category in zerosize_randomize::IgfxCategory::ALL {

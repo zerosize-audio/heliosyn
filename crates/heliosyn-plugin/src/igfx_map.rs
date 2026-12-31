@@ -85,7 +85,7 @@ const fn source2(id: &'static str, routing: usize) -> Param {
         min: 0,
         max: 8,
         default: 0,
-        scope: ROUTING,
+        scope: MOD,
         at: At::Source2(routing),
     }
 }
@@ -107,47 +107,47 @@ const fn switch(
     }
 }
 
-const VCO: u8 = 1;
-const RCO: u8 = 2;
-const FILTER: u8 = 3;
-const ENV_LFO: u8 = 4;
-const ROUTING: u8 = 5;
+/// The VCOs, the RCOs and the noise.
+const OSC: u8 = 1;
+const FILTER: u8 = 2;
+/// The envelopes, the LFOs and the routings.
+const MOD: u8 = 3;
 
 /// The routings' `to` ends before VCA AM, which can leave a sound ringing with no key held.
 ///
 /// The order is part of the model: change anything here and it has to be trained again.
 #[rustfmt::skip]
 pub const PARAMS: &[Param] = &[
-    number("vco1.octave", VCO, 0, 4, 1, At::Byte(|p| &mut p.vco1_octave)),
-    number("vco2.octave", VCO, 0, 4, 1, At::Byte(|p| &mut p.vco2_octave)),
-    number("vco2.tune", VCO, 0, 15, 0, At::Knob(VCO2_TUNE)),
-    knob("vco2.detune", VCO, 17, 6),
-    switch("vco1.pulse", VCO, 0, |p| &mut p.vco1_pulse),
-    switch("vco2.pulse", VCO, 0, |p| &mut p.vco2_pulse),
-    knob("vco1.width", VCO, 14, 58),
-    knob("vco2.width", VCO, 15, 58),
-    switch("vco2.sync", VCO, 0, |p| &mut p.vco2_sync),
-    switch("vco1.restart", VCO, 0, |p| &mut p.vco1_restart),
-    knob("vco1.level", VCO, 8, 100),
-    knob("vco2.level", VCO, 9, 100),
-    knob("noise.level", VCO, 12, 0),
-    switch("noise.pink", VCO, 1, |p| &mut p.noise_pink),
+    number("vco1.octave", OSC, 0, 4, 1, At::Byte(|p| &mut p.vco1_octave)),
+    number("vco2.octave", OSC, 0, 4, 1, At::Byte(|p| &mut p.vco2_octave)),
+    number("vco2.tune", OSC, 0, 15, 0, At::Knob(VCO2_TUNE)),
+    knob("vco2.detune", OSC, 17, 6),
+    switch("vco1.pulse", OSC, 0, |p| &mut p.vco1_pulse),
+    switch("vco2.pulse", OSC, 0, |p| &mut p.vco2_pulse),
+    knob("vco1.width", OSC, 14, 58),
+    knob("vco2.width", OSC, 15, 58),
+    switch("vco2.sync", OSC, 0, |p| &mut p.vco2_sync),
+    switch("vco1.restart", OSC, 0, |p| &mut p.vco1_restart),
+    knob("vco1.level", OSC, 8, 100),
+    knob("vco2.level", OSC, 9, 100),
+    knob("noise.level", OSC, 12, 0),
+    switch("noise.pink", OSC, 1, |p| &mut p.noise_pink),
 
-    choice("rco.bank", RCO, 7, 0, |p| &mut p.rco_bank),
-    number("rco1.wave", RCO, 0, 251, 2, At::Byte(|p| &mut p.deep.rco1_wave_full)),
-    number("rco2.wave", RCO, 0, 251, 2, At::Byte(|p| &mut p.deep.rco2_wave_full)),
-    number("rco1.octave", RCO, 0, 2, 1, At::Byte(|p| &mut p.deep.rco1_octave)),
-    number("rco2.octave", RCO, 0, 2, 1, At::Byte(|p| &mut p.deep.rco2_octave)),
-    number("rco1.fine", RCO, -128, 127, 0, At::Signed(|p| &mut p.deep.rco1_fine)),
-    number("rco2.fine", RCO, -128, 127, 1, At::Signed(|p| &mut p.deep.rco2_fine)),
-    knob("rco1.level", RCO, 10, 80),
-    knob("rco2.level", RCO, 11, 80),
-    number("rco1.loop", RCO, 0, 8, 0, At::Run(|p| &mut p.deep.rco1_loop_range)),
-    number("rco2.loop", RCO, 0, 8, 0, At::Run(|p| &mut p.deep.rco2_loop_range)),
-    number("rco.loop_start", RCO, 0, 251, 0, At::Byte(|p| &mut p.deep.rco_loop_start)),
-    number("rco.sample_start", RCO, 0, 251, 0, At::Byte(|p| &mut p.deep.rco_sample_start)),
-    number("rco.fm", RCO, 0, 250, 0, At::Byte(|p| &mut p.deep.rco_fm)),
-    number("rco.fine_loop", RCO, 0, 255, 0, At::Byte(|p| &mut p.deep.rco_fine_loop)),
+    choice("rco.bank", OSC, 7, 0, |p| &mut p.rco_bank),
+    number("rco1.wave", OSC, 0, 251, 2, At::Byte(|p| &mut p.deep.rco1_wave_full)),
+    number("rco2.wave", OSC, 0, 251, 2, At::Byte(|p| &mut p.deep.rco2_wave_full)),
+    number("rco1.octave", OSC, 0, 2, 1, At::Byte(|p| &mut p.deep.rco1_octave)),
+    number("rco2.octave", OSC, 0, 2, 1, At::Byte(|p| &mut p.deep.rco2_octave)),
+    number("rco1.fine", OSC, -128, 127, 0, At::Signed(|p| &mut p.deep.rco1_fine)),
+    number("rco2.fine", OSC, -128, 127, 1, At::Signed(|p| &mut p.deep.rco2_fine)),
+    knob("rco1.level", OSC, 10, 80),
+    knob("rco2.level", OSC, 11, 80),
+    number("rco1.loop", OSC, 0, 8, 0, At::Run(|p| &mut p.deep.rco1_loop_range)),
+    number("rco2.loop", OSC, 0, 8, 0, At::Run(|p| &mut p.deep.rco2_loop_range)),
+    number("rco.loop_start", OSC, 0, 251, 0, At::Byte(|p| &mut p.deep.rco_loop_start)),
+    number("rco.sample_start", OSC, 0, 251, 0, At::Byte(|p| &mut p.deep.rco_sample_start)),
+    number("rco.fm", OSC, 0, 250, 0, At::Byte(|p| &mut p.deep.rco_fm)),
+    number("rco.fine_loop", OSC, 0, 255, 0, At::Byte(|p| &mut p.deep.rco_fine_loop)),
 
     knob("filter.cutoff", FILTER, 0, 72),
     knob("filter.resonance", FILTER, 1, 10),
@@ -164,46 +164,46 @@ pub const PARAMS: &[Param] = &[
     switch("pole4.lowpass", FILTER, 1, |p| &mut p.pole_lp[3]),
     switch("filter.four_poles", FILTER, 1, |p| &mut p.filter_4pole),
 
-    knob("env1.attack", ENV_LFO, 4, 0),
-    knob("env1.decay", ENV_LFO, 5, 64),
-    knob("env1.sustain", ENV_LFO, 26, 64),
-    knob("env1.release", ENV_LFO, 27, 50),
-    knob("env2.attack", ENV_LFO, 28, 0),
-    knob("env2.decay", ENV_LFO, 29, 80),
-    knob("env2.sustain", ENV_LFO, 30, 110),
-    knob("env2.release", ENV_LFO, 6, 50),
-    knob("vca.env", ENV_LFO, 31, 127),
-    choice("lfo1.wave", ENV_LFO, 4, 2, |p| &mut p.lfo1_wave),
-    choice("lfo2.wave", ENV_LFO, 4, 2, |p| &mut p.lfo2_wave),
-    switch("lfo1.key", ENV_LFO, 0, |p| &mut p.lfo1_sync),
-    switch("lfo2.key", ENV_LFO, 0, |p| &mut p.lfo2_sync),
-    switch("lfo1.fast", ENV_LFO, 1, |p| &mut p.deep.lfo1_fast),
-    switch("lfo2.fast", ENV_LFO, 1, |p| &mut p.deep.lfo2_fast),
-    knob("lfo1.speed", ENV_LFO, 32, 50),
-    knob("lfo2.speed", ENV_LFO, 34, 50),
-    knob("lfo1.delay", ENV_LFO, 33, 0),
-    knob("lfo2.delay", ENV_LFO, 35, 0),
+    knob("env1.attack", MOD, 4, 0),
+    knob("env1.decay", MOD, 5, 64),
+    knob("env1.sustain", MOD, 26, 64),
+    knob("env1.release", MOD, 27, 50),
+    knob("env2.attack", MOD, 28, 0),
+    knob("env2.decay", MOD, 29, 80),
+    knob("env2.sustain", MOD, 30, 110),
+    knob("env2.release", MOD, 6, 50),
+    knob("vca.env", MOD, 31, 127),
+    choice("lfo1.wave", MOD, 4, 2, |p| &mut p.lfo1_wave),
+    choice("lfo2.wave", MOD, 4, 2, |p| &mut p.lfo2_wave),
+    switch("lfo1.key", MOD, 0, |p| &mut p.lfo1_sync),
+    switch("lfo2.key", MOD, 0, |p| &mut p.lfo2_sync),
+    switch("lfo1.fast", MOD, 1, |p| &mut p.deep.lfo1_fast),
+    switch("lfo2.fast", MOD, 1, |p| &mut p.deep.lfo2_fast),
+    knob("lfo1.speed", MOD, 32, 50),
+    knob("lfo2.speed", MOD, 34, 50),
+    knob("lfo1.delay", MOD, 33, 0),
+    knob("lfo2.delay", MOD, 35, 0),
 
-    choice("route1.source1", ROUTING, 8, 0, |p| &mut p.routing_slots[0][0]),
+    choice("route1.source1", MOD, 8, 0, |p| &mut p.routing_slots[0][0]),
     source2("route1.source2", 0),
-    choice("route1.by", ROUTING, 8, 0, |p| &mut p.routing_slots[0][2]),
-    choice("route1.to", ROUTING, 7, 0, |p| &mut p.routing_slots[0][3]),
-    number("route1.amount", ROUTING, 0, 127, 50, At::Amount(0)),
-    choice("route2.source1", ROUTING, 8, 0, |p| &mut p.routing_slots[1][0]),
+    choice("route1.by", MOD, 8, 0, |p| &mut p.routing_slots[0][2]),
+    choice("route1.to", MOD, 7, 0, |p| &mut p.routing_slots[0][3]),
+    number("route1.amount", MOD, 0, 127, 50, At::Amount(0)),
+    choice("route2.source1", MOD, 8, 0, |p| &mut p.routing_slots[1][0]),
     source2("route2.source2", 1),
-    choice("route2.by", ROUTING, 8, 0, |p| &mut p.routing_slots[1][2]),
-    choice("route2.to", ROUTING, 7, 0, |p| &mut p.routing_slots[1][3]),
-    number("route2.amount", ROUTING, 0, 127, 50, At::Amount(1)),
-    choice("route3.source1", ROUTING, 8, 0, |p| &mut p.routing_slots[2][0]),
+    choice("route2.by", MOD, 8, 0, |p| &mut p.routing_slots[1][2]),
+    choice("route2.to", MOD, 7, 0, |p| &mut p.routing_slots[1][3]),
+    number("route2.amount", MOD, 0, 127, 50, At::Amount(1)),
+    choice("route3.source1", MOD, 8, 0, |p| &mut p.routing_slots[2][0]),
     source2("route3.source2", 2),
-    choice("route3.by", ROUTING, 8, 0, |p| &mut p.routing_slots[2][2]),
-    choice("route3.to", ROUTING, 7, 0, |p| &mut p.routing_slots[2][3]),
-    number("route3.amount", ROUTING, 0, 127, 50, At::Amount(2)),
-    choice("route4.source1", ROUTING, 8, 0, |p| &mut p.routing_slots[3][0]),
+    choice("route3.by", MOD, 8, 0, |p| &mut p.routing_slots[2][2]),
+    choice("route3.to", MOD, 7, 0, |p| &mut p.routing_slots[2][3]),
+    number("route3.amount", MOD, 0, 127, 50, At::Amount(2)),
+    choice("route4.source1", MOD, 8, 0, |p| &mut p.routing_slots[3][0]),
     source2("route4.source2", 3),
-    choice("route4.by", ROUTING, 8, 0, |p| &mut p.routing_slots[3][2]),
-    choice("route4.to", ROUTING, 7, 0, |p| &mut p.routing_slots[3][3]),
-    number("route4.amount", ROUTING, 0, 127, 50, At::Amount(3)),
+    choice("route4.by", MOD, 8, 0, |p| &mut p.routing_slots[3][2]),
+    choice("route4.to", MOD, 7, 0, |p| &mut p.routing_slots[3][3]),
+    number("route4.amount", MOD, 0, 127, 50, At::Amount(3)),
 ];
 
 /// The settings that RANDOM never invents, for the manifest. [`start_afresh`] puts some at rest.
@@ -367,7 +367,7 @@ pub fn manifest_json() -> String {
 // From `randomizer install`; the model and these belong together.
 pub const IGFX_PARAM_COUNT: usize = 82;
 pub const IGFX_SCHEMA_HASH: u64 = 0x031F_8B9A_B696_B7FE;
-pub const IGFX_SCOPES: [&str; 6] = ["ALL", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING"];
+pub const IGFX_SCOPES: [&str; 4] = ["ALL", "OSC", "FILTER", "MOD"];
 pub const IGFX_SLOTS: usize = 128;
 pub const IGFX_RACKS: usize = 1;
 pub const OCTAVE_PARAMS: &[OctaveParam] = &[

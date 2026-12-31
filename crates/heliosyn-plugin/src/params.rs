@@ -172,6 +172,11 @@ impl PersistedPatch {
         unedited.unpack_from_words(&base);
         let (base_cc, base_extra) = crate::engine::extract_ccs_from_words(&base);
         let renamed = self.name != unedited.name;
+        // FAST gives a speed another meaning, so the same number can be another speed.
+        let same_range = [
+            self.deep.lfo1_fast == unedited.deep.lfo1_fast,
+            self.deep.lfo2_fast == unedited.deep.lfo2_fast,
+        ];
         let unedited = unedited.encode_fields(&base, &base_cc, &base_extra);
 
         for (i, word) in packed.iter_mut().enumerate() {
@@ -186,7 +191,7 @@ impl PersistedPatch {
                 }
                 // 16-bit LFO speeds
                 0x2B | 0x2C => {
-                    if *word == unedited[i] {
+                    if same_range[i - 0x2B] && *word == unedited[i] {
                         *word = base[i];
                     }
                 }

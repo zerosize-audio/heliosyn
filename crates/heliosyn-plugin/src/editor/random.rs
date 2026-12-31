@@ -3,11 +3,10 @@
 use std::sync::PoisonError;
 
 use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Align2, Pos2, Rect, Ui, vec2};
-use zerosize_randomize::ui::{IgfxActions, IgfxUiState, draw_igfx_controls};
-use zerosize_ui::{Segment, Skin, Type, metrics, paint_tracked, text};
+use nih_plug_egui::egui::Ui;
+use zerosize_randomize::ui::{IgfxUiState, draw_igfx_controls};
 
-use super::{EditorUi, at};
+use super::EditorUi;
 use crate::engine::{Control, RestorePatchPayload, extract_ccs_from_words};
 use crate::igfx_map::{
     IGFX_SCOPES, apply_igfx_params_scoped, extract_igfx_params, scope_has_filter, start_afresh,
@@ -19,11 +18,6 @@ use crate::scenes::SavedScenes;
 const UNDO_STEPS: usize = 32;
 /// Knobs that belong to the instrument and not to a sound: its volume and its external input.
 const OF_THE_INSTRUMENT: [usize; 2] = [7, 13];
-
-/// Between the two rows of controls.
-const ROW_GAP: f32 = 16.0;
-/// Where SCOPE starts, to the right of the TYPE box.
-const SCOPE_X: f32 = 393.0;
 
 /// A whole patch, with its knobs and the scenes of its filter.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,34 +91,10 @@ impl EditorUi {
         self.undo_stack.push(self.snapshot());
     }
 
-    /// Draws the controls from `origin` and does what they say.
-    pub(super) fn draw_random(&mut self, ui: &mut Ui, origin: Pos2, setter: &ParamSetter) {
+    /// Draws the controls under the title of the patch and does what they say.
+    pub(super) fn draw_random(&mut self, ui: &mut Ui, setter: &ParamSetter) {
         let can_undo = !self.undo_stack.is_empty();
-        let mut clicked = IgfxActions::default();
-        at(ui, Rect::from_min_size(origin, vec2(760.0, 88.0)), |ui| {
-            ui.spacing_mut().item_spacing.y = ROW_GAP;
-            // SCOPE has too many parts for the space that these controls have for it.
-            clicked = draw_igfx_controls(ui, &mut self.igfx, &[], can_undo);
-        });
-        let y = origin.y + metrics::BUTTON_H + ROW_GAP + metrics::BUTTON_H / 2.0;
-        let x = origin.x + SCOPE_X;
-        paint_tracked(
-            ui.painter(),
-            Pos2::new(x, y),
-            Align2::LEFT_CENTER,
-            "SCOPE",
-            Type::CAPTION,
-            Skin::current(ui.ctx()).ink_2(),
-        );
-        // The segment puts its text under its middle. Here it stands beside text that is centred.
-        let up = text::center_for_baseline(text::row_baseline(y), Type::SEGMENT) - y;
-        let place = Rect::from_min_size(
-            Pos2::new(x + 78.0, y - text::row_baseline(0.0) - 8.0 - up),
-            vec2(520.0, metrics::BUTTON_H),
-        );
-        at(ui, place, |ui| {
-            ui.add(Segment::new(&mut self.igfx.scope, &IGFX_SCOPES).gap(metrics::SPACE_6));
-        });
+        let clicked = draw_igfx_controls(ui, &mut self.igfx, &IGFX_SCOPES, can_undo);
         if clicked.generate {
             self.randomize(setter);
         }
@@ -304,10 +274,10 @@ mod tests {
             assert_eq!(changed(true), Vec::<&str>::new(), "{scope}");
             assert!(!changed(false).is_empty(), "{scope}");
             assert_eq!(new.patch.deep.key_mode, 2);
-            if scope != 2 {
+            if scope != 1 {
                 assert_eq!(new.patch.deep.rco2_loop_range, 0x5A);
             }
-            if scope != 5 {
+            if scope != 3 {
                 assert_eq!(new.patch.routing_slots[1], [1, 7, 1, 8]);
             }
         }

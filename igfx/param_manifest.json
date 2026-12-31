@@ -8,7 +8,7 @@
       "min": 0,
       "name": "vco1.octave",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 1,
@@ -18,7 +18,7 @@
       "min": 0,
       "name": "vco2.octave",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -28,7 +28,7 @@
       "min": 0,
       "name": "vco2.tune",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 6,
@@ -38,7 +38,7 @@
       "min": 0,
       "name": "vco2.detune",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -48,7 +48,7 @@
       "min": 0,
       "name": "vco1.pulse",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -58,7 +58,7 @@
       "min": 0,
       "name": "vco2.pulse",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 58,
@@ -68,7 +68,7 @@
       "min": 0,
       "name": "vco1.width",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 58,
@@ -78,7 +78,7 @@
       "min": 0,
       "name": "vco2.width",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -88,7 +88,7 @@
       "min": 0,
       "name": "vco2.sync",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -98,7 +98,7 @@
       "min": 0,
       "name": "vco1.restart",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 100,
@@ -108,7 +108,7 @@
       "min": 0,
       "name": "vco1.level",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 100,
@@ -118,7 +118,7 @@
       "min": 0,
       "name": "vco2.level",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -128,7 +128,7 @@
       "min": 0,
       "name": "noise.level",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 1,
@@ -138,7 +138,7 @@
       "min": 0,
       "name": "noise.pink",
       "randomize": true,
-      "scope": "VCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -148,7 +148,7 @@
       "min": 0,
       "name": "rco.bank",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 2,
@@ -158,7 +158,7 @@
       "min": 0,
       "name": "rco1.wave",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 2,
@@ -168,7 +168,7 @@
       "min": 0,
       "name": "rco2.wave",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 1,
@@ -178,7 +178,7 @@
       "min": 0,
       "name": "rco1.octave",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 1,
@@ -188,7 +188,7 @@
       "min": 0,
       "name": "rco2.octave",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -198,7 +198,7 @@
       "min": -128,
       "name": "rco1.fine",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 1,
@@ -208,7 +208,7 @@
       "min": -128,
       "name": "rco2.fine",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 80,
@@ -218,7 +218,7 @@
       "min": 0,
       "name": "rco1.level",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 80,
@@ -228,7 +228,7 @@
       "min": 0,
       "name": "rco2.level",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -238,7 +238,7 @@
       "min": 0,
       "name": "rco1.loop",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -248,7 +248,7 @@
       "min": 0,
       "name": "rco2.loop",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -258,7 +258,7 @@
       "min": 0,
       "name": "rco.loop_start",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -268,7 +268,7 @@
       "min": 0,
       "name": "rco.sample_start",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -278,7 +278,7 @@
       "min": 0,
       "name": "rco.fm",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 0,
@@ -288,7 +288,7 @@
       "min": 0,
       "name": "rco.fine_loop",
       "randomize": true,
-      "scope": "RCO"
+      "scope": "OSC"
     },
     {
       "default": 72,
@@ -438,7 +438,7 @@
       "min": 0,
       "name": "env1.attack",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 64,
@@ -448,7 +448,7 @@
       "min": 0,
       "name": "env1.decay",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 64,
@@ -458,7 +458,7 @@
       "min": 0,
       "name": "env1.sustain",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -468,7 +468,7 @@
       "min": 0,
       "name": "env1.release",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -478,7 +478,7 @@
       "min": 0,
       "name": "env2.attack",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 80,
@@ -488,7 +488,7 @@
       "min": 0,
       "name": "env2.decay",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 110,
@@ -498,7 +498,7 @@
       "min": 0,
       "name": "env2.sustain",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -508,7 +508,7 @@
       "min": 0,
       "name": "env2.release",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 127,
@@ -518,7 +518,7 @@
       "min": 0,
       "name": "vca.env",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 2,
@@ -528,7 +528,7 @@
       "min": 0,
       "name": "lfo1.wave",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 2,
@@ -538,7 +538,7 @@
       "min": 0,
       "name": "lfo2.wave",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -548,7 +548,7 @@
       "min": 0,
       "name": "lfo1.key",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -558,7 +558,7 @@
       "min": 0,
       "name": "lfo2.key",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 1,
@@ -568,7 +568,7 @@
       "min": 0,
       "name": "lfo1.fast",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 1,
@@ -578,7 +578,7 @@
       "min": 0,
       "name": "lfo2.fast",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -588,7 +588,7 @@
       "min": 0,
       "name": "lfo1.speed",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -598,7 +598,7 @@
       "min": 0,
       "name": "lfo2.speed",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -608,7 +608,7 @@
       "min": 0,
       "name": "lfo1.delay",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -618,7 +618,7 @@
       "min": 0,
       "name": "lfo2.delay",
       "randomize": true,
-      "scope": "ENV/LFO"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -628,7 +628,7 @@
       "min": 0,
       "name": "route1.source1",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -638,7 +638,7 @@
       "min": 0,
       "name": "route1.source2",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -648,7 +648,7 @@
       "min": 0,
       "name": "route1.by",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -658,7 +658,7 @@
       "min": 0,
       "name": "route1.to",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -668,7 +668,7 @@
       "min": 0,
       "name": "route1.amount",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -678,7 +678,7 @@
       "min": 0,
       "name": "route2.source1",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -688,7 +688,7 @@
       "min": 0,
       "name": "route2.source2",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -698,7 +698,7 @@
       "min": 0,
       "name": "route2.by",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -708,7 +708,7 @@
       "min": 0,
       "name": "route2.to",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -718,7 +718,7 @@
       "min": 0,
       "name": "route2.amount",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -728,7 +728,7 @@
       "min": 0,
       "name": "route3.source1",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -738,7 +738,7 @@
       "min": 0,
       "name": "route3.source2",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -748,7 +748,7 @@
       "min": 0,
       "name": "route3.by",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -758,7 +758,7 @@
       "min": 0,
       "name": "route3.to",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -768,7 +768,7 @@
       "min": 0,
       "name": "route3.amount",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -778,7 +778,7 @@
       "min": 0,
       "name": "route4.source1",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -788,7 +788,7 @@
       "min": 0,
       "name": "route4.source2",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -798,7 +798,7 @@
       "min": 0,
       "name": "route4.by",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -808,7 +808,7 @@
       "min": 0,
       "name": "route4.to",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 50,
@@ -818,7 +818,7 @@
       "min": 0,
       "name": "route4.amount",
       "randomize": true,
-      "scope": "ROUTING"
+      "scope": "MOD"
     },
     {
       "default": 0,
@@ -947,11 +947,9 @@
   "sample_rate": 48000,
   "scopes": [
     "ALL",
-    "VCO",
-    "RCO",
+    "OSC",
     "FILTER",
-    "ENV/LFO",
-    "ROUTING"
+    "MOD"
   ],
   "synth": "heliosyn"
 }

@@ -980,17 +980,17 @@ impl EditorUi {
             self.step_program(dir);
         }
 
-        // Patch Title (right)
+        // Patch Title + RANDOM (right)
         at(
             ui,
-            Rect::from_min_size(Pos2::new(600.0, 104.0), vec2(640.0, 100.0)),
+            Rect::from_min_size(Pos2::new(518.0, 104.0), vec2(722.0, 256.0)),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 16.0;
                 ui.add(Label::title(&patch_name));
                 ui.add(Label::sub(&sub_line).style(Type::SUBLABEL));
+                self.draw_random(ui, setter);
             },
         );
-        self.draw_random(ui, Pos2::new(x0, 252.0), setter);
 
         // Interactive Signal Flow: VCO1/VCO2 + RCO1/RCO2 -> MIX -> 4-POLE MORPH -> VCA -> OUT
         let persisted = self

@@ -78,7 +78,7 @@ RANDOM on HOME makes a new sound with a small neural network that runs on your c
 
 - **TYPE** is what it makes: a bass, pad, lead, kick, hat and so on. Picking a type makes a sound of it at once. SEQUENCE makes short, steady sounds to play sequences with.
 - **AMOUNT** is how far the patch moves towards the new sound. At 100% it is a whole new sound, at 20% a variation of yours.
-- **SCOPE** changes only one part of the patch, such as FILTER or ROUTING.
+- **SCOPE** changes only one part of the patch: OSC (the VCOs, RCOs and noise), FILTER, or MOD (the envelopes, LFOs and routings).
 - **UNDO** goes back up to 32 steps, to the exact patch.
 
 It leaves the volume, saturator, arpeggiator, MIDI controllers and pan as they are. A whole new sound also switches off glide and velocity modulation, which were set for the old one. It was trained with the built-in waves, so with [waves of your own](#presets-and-waves) its sounds come out different.
