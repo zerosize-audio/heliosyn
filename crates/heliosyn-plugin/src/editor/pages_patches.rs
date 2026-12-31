@@ -919,7 +919,7 @@ fn pager(ui: &mut Ui, page: &mut usize, pages: usize) {
     for (sign, x, step) in [("‹", right - 186.0, -1_isize), ("›", right - 14.0, 1)] {
         let hit = Rect::from_center_size(pos2(x, 246.0), vec2(32.0, 36.0));
         let clicked = ui
-            .interact(hit, ui.id().with(("page", step)), Sense::click())
+            .interact(hit, ui.scope_id().with(("page", step)), Sense::click())
             .clicked();
         ui.painter().text(
             hit.center(),

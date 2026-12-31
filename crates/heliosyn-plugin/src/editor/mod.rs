@@ -823,7 +823,8 @@ impl EditorUi {
         patch.words_array() != ref_w
     }
 
-    fn draw(&mut self, ctx: &egui::Context, setter: &ParamSetter) {
+    fn draw(&mut self, root: &mut Ui, setter: &ParamSetter) {
+        let ctx = &root.ctx().clone();
         scale::apply_zoom(ctx, &self.params.editor_state);
         self.poll_dialogs(ctx, setter);
         self.sync_library();
@@ -846,7 +847,7 @@ impl EditorUi {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 // 1. Faceplate ground fill & 1 px architectural border
                 let plate = faceplate(ui);
 
@@ -1109,7 +1110,7 @@ impl EditorUi {
                     let prev_pct = (self.rand_amount * 100.0).round() as i32;
                     let alt_held = ui.input(|i| i.modifiers.alt);
                     let resp = ui.add(AmountSlider::new(&mut self.rand_amount));
-                    let pre = value_entry::before_press(ui, &resp, prev_pct);
+                    let pre = entry::before_press(ui, &resp, prev_pct);
                     if alt_held && resp.clicked() {
                         self.rand_amount = 0.25;
                     }
@@ -1649,11 +1650,10 @@ pub fn create(params: Arc<HeliosynParams>, shared: Arc<Shared>) -> Option<Box<dy
         ui_state,
         |ctx, state| {
             zerosize_ui::install(ctx, crate::HELIOSYN_SKIN);
-            scale::configure(ctx);
             state.bg3d.reset_gl_context();
         },
-        |ctx, setter, state| {
-            state.draw(ctx, setter);
+        |ui, setter, state| {
+            state.draw(ui, setter);
         },
     )
 }
@@ -1794,7 +1794,6 @@ mod tests {
         ui.page = 7;
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        scale::configure(&ctx);
         let mut time = 0.0;
         let mut click = |ui: &mut EditorUi, x: f32, y: f32, times: usize, typed: &str| {
             let at = pos2(x, y);
@@ -1821,7 +1820,8 @@ mod tests {
                     events,
                     ..egui::RawInput::default()
                 };
-                let _ = ctx.run(raw, |c| ui.draw(c, &setter));
+                ctx.run_ui(raw, |root| ui.draw(root, &setter))
+                    .drop_without_applying_deltas();
             }
         };
 
@@ -1997,7 +1997,6 @@ mod tests {
     fn headless_all_pages_and_submodes_render_cleanly_with_heliosyn_skin() {
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        scale::configure(&ctx);
         assert_eq!(Skin::current(&ctx), crate::HELIOSYN_SKIN);
 
         let (mut ui_state, place) = test_editor("pages");
@@ -2015,7 +2014,8 @@ mod tests {
                 time: Some(page as f64 * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(
                 !out.shapes.is_empty(),
                 "page {page} ({tab_name}) emitted no shapes",
@@ -2034,7 +2034,8 @@ mod tests {
                 time: Some(2.0 + sub as f64 * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(
                 !out.shapes.is_empty(),
                 "routing subview {sub} emitted no shapes"
@@ -2059,7 +2060,8 @@ mod tests {
                 time: Some(2.5 + f64::from(step) * 0.1),
                 ..egui::RawInput::default()
             };
-            let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+            let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+            out.textures_delta.clear();
             assert!(!out.shapes.is_empty(), "patches step {step} is empty");
         }
         std::fs::remove_dir_all(place.data).unwrap();
@@ -2075,7 +2077,8 @@ mod tests {
             time: Some(3.0),
             ..egui::RawInput::default()
         };
-        let out = ctx.run(raw, |c| ui_state.draw(c, &setter));
+        let mut out = ctx.run_ui(raw, |root| ui_state.draw(root, &setter));
+        out.textures_delta.clear();
         assert!(
             !out.shapes.is_empty(),
             "patches multi mode emitted no shapes"

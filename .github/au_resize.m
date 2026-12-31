@@ -81,7 +81,10 @@ static void drag(NSView *outer, NSView *editor, double factor) {
     run(0.3);
     printf("%g x %g, dragged to %g x %g: %g x %g, editor %g x %g\n", from.width, from.height, to.x,
            to.y, size.width, size.height, inner.width, inner.height);
-    check(fabs(size.width - to.x) <= 3 && fabs(size.height - to.y) <= 3, @"the corner is under the pointer");
+    // The corner stays as far from the pointer as where it was grabbed.
+    NSSize wanted = {to.x + from.width - grip.x, to.y + from.height - grip.y};
+    check(fabs(size.width - wanted.width) <= 3 && fabs(size.height - wanted.height) <= 3,
+          @"the corner follows the pointer");
     check(NSEqualSizes(size, inner), @"the editor fills the host's view");
     check(NSEqualSizes(size, outer.frame.size), @"the size stays after the release");
     check(NSEqualSizes(size, outer.window.contentView.frame.size), @"the host's window follows");

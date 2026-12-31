@@ -225,7 +225,7 @@ mod cgl {
         pub fn paint_and_read(
             &mut self,
             prims: &[ClippedPrimitive],
-            delta: &egui::TexturesDelta,
+            delta: &mut egui::TexturesDelta,
             ppp: f32,
             ground: egui::Color32,
         ) -> Vec<u8> {
@@ -315,10 +315,15 @@ fn capture_page(
 ) {
     let mut final_rgba = None;
     for i in 0..3 {
-        let out = snap.run_frame(time_s + f64::from(i) * 0.016, NATIVE_PPP);
+        let mut out = snap.run_frame(time_s + f64::from(i) * 0.016, NATIVE_PPP);
         let prims = snap.ctx().tessellate(out.shapes, out.pixels_per_point);
         let ground = Skin::current(snap.ctx()).ground;
-        let rgba = gl.paint_and_read(&prims, &out.textures_delta, out.pixels_per_point, ground);
+        let rgba = gl.paint_and_read(
+            &prims,
+            &mut out.textures_delta,
+            out.pixels_per_point,
+            ground,
+        );
         if i == 2 {
             final_rgba = Some(rgba);
         }

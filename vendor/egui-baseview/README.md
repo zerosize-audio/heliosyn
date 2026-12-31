@@ -30,14 +30,21 @@ sudo apt-get install libx11-dev libxcursor-dev libxcb-dri2-0-dev libxcb-icccm4-d
 This is egui-baseview at commit ec70c3fe, kept in this repository with changes for the
 Bluebox editor: egui's zoom factor is honoured. The screen rectangle and pointer positions
 are given to egui in zoomed points, and the frame is drawn at egui's own pixels per point
-(native times zoom), so an editor can scale its whole UI to the window with
-`Context::set_zoom_factor`. Upstream draws at the native pixels per point and ignores the zoom.
+(native times zoom), so an editor can scale its whole UI to the window through the
+zoom factor. Upstream draws at the native pixels per point and ignores the zoom.
 
 A repaint asked for after a delay is counted from the last painted pass. Every frame runs a
 pass that asks anew, and upstream starts the delay over each time, so on a display faster than
 the delay the repaint never comes and an idle animation stands still.
 
-Three more changes, from VXT, keep the resize grip under the pointer: a drag keeps its pointer
-when it leaves the window, which macOS reports as the cursor leaving; the pointer is given to egui
-again when the zoom changes; and a pass in which the window or zoom changed is laid out again
-before it is painted.
+Port to egui 0.37 (the `wgpu` renderer was not ported and is not built):
+
+- egui learns the modifier keys from `ModifiersChanged` events, which the window now sends.
+  It forgets them when the window loses focus, and so does the window.
+- A frame is run with `Context::run_ui`; the update callback takes `&mut egui::Ui`.
+- `ViewportCommand::InnerSize` is in zoomed points, as egui counts it, and is scaled by the zoom
+  factor before the window is resized.
+- A frame with texture changes is painted even if no repaint is due, so that they are not lost.
+
+Resizing is steadied by `zerosize_ui::window::apply_zoom`. For that the window keeps the pointer's
+position, unzoomed, when the pointer leaves, so that a button released outside is still reported.
