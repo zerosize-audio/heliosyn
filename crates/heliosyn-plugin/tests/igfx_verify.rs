@@ -24,7 +24,7 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const RATE: f64 = 48_000.0;
 
 /// What half of the kicks have to reach, in dBFS over 200 ms: about 2 dB under the bank's middle.
-const KICK_LOUD: f32 = -26.0;
+const KICK_LOUD: f32 = -25.5;
 
 /// An engine that has just booted, if the OS is there.
 fn booted() -> Option<&'static HeliosynEngine> {
