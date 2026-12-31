@@ -396,67 +396,51 @@ impl EditorUi {
             return;
         }
 
-        let slot = Arc::clone(&self.dialog);
         // Use `zerosize_dialog`, not `rfd` itself: rfd opens the macOS panel where it is called, and
         // inside baseview's draw callback, or when macOS has no panel to give, that ends the DAW.
         let file_name = match kind {
             DialogKind::ExportBank(id) => syx_file_name(&self.bank_name(id)),
             _ => syx_file_name(&self.patch_name_buf),
         };
-        let make = move || -> DialogFuture {
-            match kind {
-                DialogKind::PickOs => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Choose the OS file (SUNOS_202.MID / .syx / .bin / .zip)")
-                    .add_filter("OS file", &["mid", "syx", "bin", "zip"])
-                    .pick_file()),
-                DialogKind::PickWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Choose Heliosyn Waveset or Wave ROM (.mid / .syx / .zip / .bin)")
-                    .add_filter("Heliosyn Waves", &["mid", "syx", "zip", "bin", "rom"])
-                    .pick_file()),
-                DialogKind::ImportWav => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Import .WAV into Heliosyn RCO Wave Flash")
-                    .add_filter("WAV Audio", &["wav"])
-                    .pick_file()),
-                DialogKind::ExportWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Custom 8-Bank Heliosyn RCO Wave ROM (.bin)")
-                    .set_file_name("heliosyn_custom_wave_rom.bin")
-                    .add_filter("Wave ROM", &["bin"])
-                    .save_file()),
-                DialogKind::ImportPatch => {
-                    let dialog = zerosize_dialog::AsyncFileDialog::new()
-                        .set_title("Import Heliosyn Presets (.mid / .syx / .zip)")
-                        .add_filter("Heliosyn Presets", &["mid", "syx", "zip", "bin"])
-                        .pick_files();
-                    Box::pin(async { dialog.await.unwrap_or_default() })
-                }
-                DialogKind::ExportPatch => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Heliosyn Single Patch (.syx)")
-                    .set_file_name(file_name)
-                    .add_filter("SysEx", &["syx"])
-                    .save_file()),
-                DialogKind::ExportBank(_) => one(zerosize_dialog::AsyncFileDialog::new()
-                    .set_title("Export Heliosyn Bank (.syx)")
-                    .set_file_name(file_name)
-                    .add_filter("SysEx", &["syx"])
-                    .save_file()),
+        let future: DialogFuture = match kind {
+            DialogKind::PickOs => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Choose the OS file (SUNOS_202.MID / .syx / .bin / .zip)")
+                .add_filter("OS file", &["mid", "syx", "bin", "zip"])
+                .pick_file()),
+            DialogKind::PickWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Choose Heliosyn Waveset or Wave ROM (.mid / .syx / .zip / .bin)")
+                .add_filter("Heliosyn Waves", &["mid", "syx", "zip", "bin", "rom"])
+                .pick_file()),
+            DialogKind::ImportWav => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Import .WAV into Heliosyn RCO Wave Flash")
+                .add_filter("WAV Audio", &["wav"])
+                .pick_file()),
+            DialogKind::ExportWaveRom => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Custom 8-Bank Heliosyn RCO Wave ROM (.bin)")
+                .set_file_name("heliosyn_custom_wave_rom.bin")
+                .add_filter("Wave ROM", &["bin"])
+                .save_file()),
+            DialogKind::ImportPatch => {
+                let dialog = zerosize_dialog::AsyncFileDialog::new()
+                    .set_title("Import Heliosyn Presets (.mid / .syx / .zip)")
+                    .add_filter("Heliosyn Presets", &["mid", "syx", "zip", "bin"])
+                    .pick_files();
+                Box::pin(async { dialog.await.unwrap_or_default() })
             }
+            DialogKind::ExportPatch => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Heliosyn Single Patch (.syx)")
+                .set_file_name(file_name)
+                .add_filter("SysEx", &["syx"])
+                .save_file()),
+            DialogKind::ExportBank(_) => one(zerosize_dialog::AsyncFileDialog::new()
+                .set_title("Export Heliosyn Bank (.syx)")
+                .set_file_name(file_name)
+                .add_filter("SysEx", &["syx"])
+                .save_file()),
         };
 
-        #[cfg(target_os = "macos")]
-        {
-            dispatch2::DispatchQueue::main().exec_async(move || {
-                let future = make();
-                *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                    Some(PendingDialog { kind, future });
-            });
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(PendingDialog {
-                kind,
-                future: make(),
-            });
-        }
+        *self.dialog.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(PendingDialog { kind, future });
     }
 
     fn poll_dialogs(&mut self, ctx: &egui::Context, setter: &ParamSetter) {
@@ -467,8 +451,6 @@ impl EditorUi {
         let done: Option<(DialogKind, Vec<PathBuf>)> = {
             let mut guard = self.dialog.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(pending) = guard.as_mut() else {
-                // Dispatched to the main queue; keep repainting until the future arrives.
-                ctx.request_repaint_after(Duration::from_millis(100));
                 return;
             };
             let mut cx = Context::from_waker(Waker::noop());

@@ -1188,7 +1188,6 @@ version = "0.1.13"
 dependencies = [
  "clap-wrapper",
  "crossbeam-queue",
- "dispatch2",
  "heliosyn-core",
  "nih_plug",
  "nih_plug_egui",
