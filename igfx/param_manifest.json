@@ -1,0 +1,955 @@
+{
+  "params": [
+    {
+      "default": 1,
+      "id": "vco1.octave",
+      "kind": "integer",
+      "max": 4,
+      "min": 0,
+      "name": "vco1.octave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 1,
+      "id": "vco2.octave",
+      "kind": "integer",
+      "max": 4,
+      "min": 0,
+      "name": "vco2.octave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "vco2.tune",
+      "kind": "integer",
+      "max": 15,
+      "min": 0,
+      "name": "vco2.tune",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 6,
+      "id": "vco2.detune",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vco2.detune",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "vco1.pulse",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "vco1.pulse",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "vco2.pulse",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "vco2.pulse",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 58,
+      "id": "vco1.width",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vco1.width",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 58,
+      "id": "vco2.width",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vco2.width",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "vco2.sync",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "vco2.sync",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "vco1.restart",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "vco1.restart",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 100,
+      "id": "vco1.level",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vco1.level",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 100,
+      "id": "vco2.level",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vco2.level",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "noise.level",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "noise.level",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 1,
+      "id": "noise.pink",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "noise.pink",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco.bank",
+      "kind": "enum",
+      "max": 7,
+      "min": 0,
+      "name": "rco.bank",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 2,
+      "id": "rco1.wave",
+      "kind": "integer",
+      "max": 251,
+      "min": 0,
+      "name": "rco1.wave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 2,
+      "id": "rco2.wave",
+      "kind": "integer",
+      "max": 251,
+      "min": 0,
+      "name": "rco2.wave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 1,
+      "id": "rco1.octave",
+      "kind": "integer",
+      "max": 2,
+      "min": 0,
+      "name": "rco1.octave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 1,
+      "id": "rco2.octave",
+      "kind": "integer",
+      "max": 2,
+      "min": 0,
+      "name": "rco2.octave",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco1.fine",
+      "kind": "integer",
+      "max": 127,
+      "min": -128,
+      "name": "rco1.fine",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 1,
+      "id": "rco2.fine",
+      "kind": "integer",
+      "max": 127,
+      "min": -128,
+      "name": "rco2.fine",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 80,
+      "id": "rco1.level",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "rco1.level",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 80,
+      "id": "rco2.level",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "rco2.level",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco1.loop",
+      "kind": "integer",
+      "max": 8,
+      "min": 0,
+      "name": "rco1.loop",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco2.loop",
+      "kind": "integer",
+      "max": 8,
+      "min": 0,
+      "name": "rco2.loop",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco.loop_start",
+      "kind": "integer",
+      "max": 251,
+      "min": 0,
+      "name": "rco.loop_start",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco.sample_start",
+      "kind": "integer",
+      "max": 251,
+      "min": 0,
+      "name": "rco.sample_start",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco.fm",
+      "kind": "integer",
+      "max": 250,
+      "min": 0,
+      "name": "rco.fm",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 0,
+      "id": "rco.fine_loop",
+      "kind": "integer",
+      "max": 255,
+      "min": 0,
+      "name": "rco.fine_loop",
+      "randomize": true,
+      "scope": "OSC"
+    },
+    {
+      "default": 72,
+      "id": "filter.cutoff",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "filter.cutoff",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 10,
+      "id": "filter.resonance",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "filter.resonance",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 40,
+      "id": "filter.env",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "filter.env",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "env1.invert",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "env1.invert",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 64,
+      "id": "filter.track",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "filter.track",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "pole1.offset",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "pole1.offset",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "pole2.offset",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "pole2.offset",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "pole3.offset",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "pole3.offset",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "pole4.offset",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "pole4.offset",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 1,
+      "id": "pole1.lowpass",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "pole1.lowpass",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 1,
+      "id": "pole2.lowpass",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "pole2.lowpass",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 1,
+      "id": "pole3.lowpass",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "pole3.lowpass",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 1,
+      "id": "pole4.lowpass",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "pole4.lowpass",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 1,
+      "id": "filter.four_poles",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "filter.four_poles",
+      "randomize": true,
+      "scope": "FILTER"
+    },
+    {
+      "default": 0,
+      "id": "env1.attack",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env1.attack",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 64,
+      "id": "env1.decay",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env1.decay",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 64,
+      "id": "env1.sustain",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env1.sustain",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "env1.release",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env1.release",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "env2.attack",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env2.attack",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 80,
+      "id": "env2.decay",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env2.decay",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 110,
+      "id": "env2.sustain",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env2.sustain",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "env2.release",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "env2.release",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 127,
+      "id": "vca.env",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "vca.env",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 2,
+      "id": "lfo1.wave",
+      "kind": "enum",
+      "max": 4,
+      "min": 0,
+      "name": "lfo1.wave",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 2,
+      "id": "lfo2.wave",
+      "kind": "enum",
+      "max": 4,
+      "min": 0,
+      "name": "lfo2.wave",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "lfo1.key",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "lfo1.key",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "lfo2.key",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "lfo2.key",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 1,
+      "id": "lfo1.fast",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "lfo1.fast",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 1,
+      "id": "lfo2.fast",
+      "kind": "switch",
+      "max": 1,
+      "min": 0,
+      "name": "lfo2.fast",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "lfo1.speed",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "lfo1.speed",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "lfo2.speed",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "lfo2.speed",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "lfo1.delay",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "lfo1.delay",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "lfo2.delay",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "lfo2.delay",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route1.source1",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route1.source1",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route1.source2",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route1.source2",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route1.by",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route1.by",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route1.to",
+      "kind": "enum",
+      "max": 7,
+      "min": 0,
+      "name": "route1.to",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "route1.amount",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "route1.amount",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route2.source1",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route2.source1",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route2.source2",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route2.source2",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route2.by",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route2.by",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route2.to",
+      "kind": "enum",
+      "max": 7,
+      "min": 0,
+      "name": "route2.to",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "route2.amount",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "route2.amount",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route3.source1",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route3.source1",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route3.source2",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route3.source2",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route3.by",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route3.by",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route3.to",
+      "kind": "enum",
+      "max": 7,
+      "min": 0,
+      "name": "route3.to",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "route3.amount",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "route3.amount",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route4.source1",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route4.source1",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route4.source2",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route4.source2",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route4.by",
+      "kind": "enum",
+      "max": 8,
+      "min": 0,
+      "name": "route4.by",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "route4.to",
+      "kind": "enum",
+      "max": 7,
+      "min": 0,
+      "name": "route4.to",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 50,
+      "id": "route4.amount",
+      "kind": "integer",
+      "max": 127,
+      "min": 0,
+      "name": "route4.amount",
+      "randomize": true,
+      "scope": "MOD"
+    },
+    {
+      "default": 0,
+      "id": "master.volume",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "master.volume",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "ext_in.level",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "ext_in.level",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "output",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "output",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "pan",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "pan",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "key.mode",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "key.mode",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "glide",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "glide",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "filter.morph",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "filter.morph",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "lfo.clock",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "lfo.clock",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "velocity.matrix",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "velocity.matrix",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "controller.matrix",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "controller.matrix",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "arpeggiator",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "arpeggiator",
+      "randomize": false,
+      "scope": "ALL"
+    },
+    {
+      "default": 0,
+      "id": "saturation",
+      "kind": "continuous",
+      "max": 1,
+      "min": 0,
+      "name": "saturation",
+      "randomize": false,
+      "scope": "ALL"
+    }
+  ],
+  "plugin_crate": "heliosyn_plugin",
+  "polyphony": 8,
+  "requires_byo_firmware": true,
+  "sample_rate": 48000,
+  "scopes": [
+    "ALL",
+    "OSC",
+    "FILTER",
+    "MOD"
+  ],
+  "synth": "heliosyn"
+}

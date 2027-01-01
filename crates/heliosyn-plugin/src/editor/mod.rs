@@ -20,6 +20,7 @@ mod pages_rom;
 mod pages_routing;
 mod pages_sat;
 mod pages_vco;
+mod random;
 pub mod snapshot;
 mod widgets;
 
@@ -36,10 +37,10 @@ use heliosyn_core::morph::FilterState;
 use nih_plug::prelude::{Editor, IntParam, ParamSetter};
 use nih_plug_egui::create_egui_editor;
 use nih_plug_egui::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use zerosize_randomize::ui::IgfxUiState;
 use zerosize_ui::{
-    AmountSlider, Button, Capsule, Field, Header, Icon, Knob, KnobSize, Label, Node, NodeLayout,
-    NodeState, Readout, Segment, Skin, Switch, TabBar, Type, body, entry, faceplate, metrics,
-    patch_stepper, rule, signal_chain,
+    Button, Capsule, Field, Header, Knob, KnobSize, Label, Node, NodeLayout, NodeState, Readout,
+    Skin, Switch, TabBar, Type, body, faceplate, metrics, patch_stepper, rule, signal_chain,
 };
 
 use crate::analyzer::AnalyzerState;
@@ -48,14 +49,12 @@ use crate::bg3d::{Bg3d, BgParams, BgView};
 use crate::editor::library::{LibraryView, slot_label};
 use crate::editor::widgets::{at, draw_typed_pill};
 use crate::engine::{Control, EngineStatus, RestorePatchPayload, Shared, extract_ccs_from_words};
+use crate::igfx;
 use crate::os_files;
-use crate::params::{
-    HOME_ENCODERS, HeliosynParams, NUM_CC_PARAMS, PARAM_CC, PARAM_DEFAULTS, PersistedPatch,
-};
+use crate::params::{HOME_ENCODERS, HeliosynParams, PARAM_CC, PARAM_DEFAULTS, PersistedPatch};
 use crate::scale;
 use crate::scenes::{SavedScenes, Single};
 use crate::settings::{self, Settings};
-use crate::value_entry;
 use crate::wav_rom::{self, WaveImportMode};
 
 /// All 11 Heliosyn pages in canonical tab-bar order (matches `BgView::ALL`).
@@ -64,7 +63,6 @@ pub const TAB_NAMES: [&str; 11] = [
     "SETUP",
 ];
 
-const RAND_SCOPES: [&str; 6] = ["ALL", "VCO", "RCO", "FILTER", "ENV/LFO", "ROUTING"];
 const SCALE_PRESETS: [(&str, f32); 5] = [
     ("50%", 0.5),
     ("62.5%", 0.625),
@@ -119,30 +117,6 @@ fn syx_file_name(name: &str) -> String {
     format!("{}.syx", if clean.is_empty() { "heliosyn" } else { clean })
 }
 
-/// Simple deterministic xorshift PRNG for patch randomization.
-struct XorShift(u64);
-
-impl XorShift {
-    fn new() -> Self {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0x9E37_79B9_7F4A_7C15, |d| d.as_nanos() as u64);
-        Self(seed | 1)
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn unit_signed(&mut self) -> f32 {
-        let u = (self.next() >> 40) as f32 / (1u64 << 24) as f32;
-        u * 2.0 - 1.0
-    }
-}
-
 pub(super) struct EditorUi {
     pub(super) params: Arc<HeliosynParams>,
     pub(super) shared: Arc<Shared>,
@@ -151,10 +125,9 @@ pub(super) struct EditorUi {
     sat: pages_sat::SatView,
     pub(super) page: usize,
     audition: bool,
-    rand_amount: f32,
-    rand_scope: usize,
-    undo_stack: Vec<[i32; NUM_CC_PARAMS]>,
-    rng: XorShift,
+    /// The controls of RANDOM and its model.
+    igfx: IgfxUiState,
+    undo_stack: Vec<random::Snapshot>,
     pub(super) settings: Settings,
     /// `settings` as they were when last saved.
     saved_settings: Settings,
@@ -198,10 +171,8 @@ impl EditorUi {
             sat: pages_sat::SatView::default(),
             page: 0,
             audition: false,
-            rand_amount: 0.25,
-            rand_scope: 0,
+            igfx: IgfxUiState::new(igfx::load_model()),
             undo_stack: Vec::new(),
-            rng: XorShift::new(),
             saved_settings: settings.clone(),
             settings,
             status_line: "INITIALIZING".to_owned(),
@@ -591,6 +562,7 @@ impl EditorUi {
                 cc_values,
                 extra_ccs,
                 scenes: morph.map(|m| SavedScenes::new(m, FilterState::of(words))),
+                edited: false,
             })));
     }
 
@@ -667,7 +639,7 @@ impl EditorUi {
     }
 
     pub(super) fn init_patch(&mut self, setter: &ParamSetter) {
-        self.undo_stack.push(self.params.snapshot_cc_values());
+        self.remember_for_undo();
         for (i, &def) in PARAM_DEFAULTS.iter().enumerate() {
             let p = self.params.cc_slot(i);
             setter.begin_set_parameter(p);
@@ -687,90 +659,6 @@ impl EditorUi {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = def_patch;
         self.shared.send(Control::InitPatch);
-    }
-
-    fn randomize(&mut self, setter: &ParamSetter) {
-        let current = self.params.snapshot_cc_values();
-        self.undo_stack.push(current);
-        if self.undo_stack.len() > 32 {
-            self.undo_stack.remove(0);
-        }
-
-        let indices: &[usize] = match self.rand_scope {
-            1 => &[8, 9, 12, 14, 15, 16, 17, 18],                    // VCO
-            2 => &[10, 11, 19, 20],                                  // RCO
-            3 => &[0, 1, 2, 3, 21, 22, 23, 24, 25],                  // FILTER
-            4 => &[4, 5, 6, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], // ENV/LFO
-            5 => &[],                                                // ROUTING
-            _ => &[
-                0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25,
-                26, 27, 28, 29, 30, 32, 33, 34, 35,
-            ],
-        };
-
-        let span = (self.rand_amount.clamp(0.0, 1.0) * 127.0).max(1.0);
-        for &idx in indices {
-            let base = current[idx] as f32;
-            let delta = self.rng.unit_signed() * span;
-            let next = (base + delta).round().clamp(0.0, 127.0) as i32;
-            let p = self.params.cc_slot(idx);
-            setter.begin_set_parameter(p);
-            setter.set_parameter(p, next);
-            setter.end_set_parameter(p);
-            self.shared.send(Control::ControlChange {
-                cc: PARAM_CC[idx],
-                value: next as u8,
-            });
-        }
-
-        if self.rand_scope == 0 || self.rand_scope == 5 {
-            for (cc, p) in self.params.extra_cc_params() {
-                let base = p.value() as f32;
-                let next = (base + self.rng.unit_signed() * span)
-                    .round()
-                    .clamp(0.0, 127.0) as i32;
-                setter.begin_set_parameter(p);
-                setter.set_parameter(p, next);
-                setter.end_set_parameter(p);
-                self.shared.send(Control::ControlChange {
-                    cc,
-                    value: next as u8,
-                });
-            }
-        }
-
-        let mut patch = self
-            .params
-            .persisted_patch
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        patch.deep.rco1_wave_full = self.params.rco1_wave.value().clamp(0, 127) as u8;
-        patch.deep.rco2_wave_full = self.params.rco2_wave.value().clamp(0, 127) as u8;
-        self.persist_patch_only(patch);
-    }
-
-    fn undo_randomize(&mut self, setter: &ParamSetter) {
-        let Some(prev) = self.undo_stack.pop() else {
-            return;
-        };
-        for (i, &val) in prev.iter().enumerate() {
-            let p = self.params.cc_slot(i);
-            setter.begin_set_parameter(p);
-            setter.set_parameter(p, val);
-            setter.end_set_parameter(p);
-            self.shared.send(Control::ControlChange {
-                cc: PARAM_CC[i],
-                value: val.clamp(0, 127) as u8,
-            });
-        }
-        let patch = self
-            .params
-            .persisted_patch
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        self.persist_patch_only(patch);
     }
 
     fn is_patch_modified(&self) -> bool {
@@ -1073,74 +961,17 @@ impl EditorUi {
             self.step_program(dir);
         }
 
-        // Patch Title + Scoped Randomizer (right)
-        let mut do_random = false;
-        let mut do_undo = false;
-        let can_undo = !self.undo_stack.is_empty();
-
+        // Patch Title + RANDOM (right)
         at(
             ui,
-            Rect::from_min_size(Pos2::new(600.0, 104.0), vec2(640.0, 236.0)),
+            Rect::from_min_size(Pos2::new(518.0, 104.0), vec2(722.0, 256.0)),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 16.0;
                 ui.add(Label::title(&patch_name));
                 ui.add(Label::sub(&sub_line).style(Type::SUBLABEL));
-
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 22.0;
-
-                    let prev_pct = (self.rand_amount * 100.0).round() as i32;
-                    let alt_held = ui.input(|i| i.modifiers.alt);
-                    let resp = ui.add(AmountSlider::new(&mut self.rand_amount));
-                    let pre = entry::before_press(ui, &resp, prev_pct);
-                    if alt_held && resp.clicked() {
-                        self.rand_amount = 0.25;
-                    }
-                    let key = resp.id.with("amount-typed");
-                    if resp.double_clicked() && !alt_held {
-                        let restored = pre.unwrap_or(prev_pct);
-                        self.rand_amount = (restored as f32 / 100.0).clamp(0.0, 1.0);
-                        entry::open(ui.ctx(), key, format!("{restored}%"));
-                    }
-                    let val_rect = Rect::from_min_size(
-                        pos2(resp.rect.right() - 10.0, resp.rect.center().y - 14.0),
-                        vec2(78.0, 28.0),
-                    );
-                    if let Some(pct) = entry::show(ui, key, val_rect, &|t| {
-                        value_entry::read_with_units(t, 0, 100, &|v| format!("{v}%"))
-                    }) {
-                        self.rand_amount = (pct as f32 / 100.0).clamp(0.0, 1.0);
-                    }
-
-                    if ui
-                        .add(
-                            Button::new("RANDOM")
-                                .strong(true)
-                                .icon(Icon::Dice)
-                                .width(146.0),
-                        )
-                        .clicked()
-                    {
-                        do_random = true;
-                    }
-                    if ui
-                        .add_enabled(can_undo, Button::new("UNDO").width(96.0))
-                        .clicked()
-                    {
-                        do_undo = true;
-                    }
-                });
-
-                ui.add(Segment::new(&mut self.rand_scope, &RAND_SCOPES).caption("SCOPE"));
+                self.draw_random(ui, setter);
             },
         );
-
-        if do_random {
-            self.randomize(setter);
-        }
-        if do_undo {
-            self.undo_randomize(setter);
-        }
 
         // Interactive Signal Flow: VCO1/VCO2 + RCO1/RCO2 -> MIX -> 4-POLE MORPH -> VCA -> OUT
         let persisted = self
@@ -1653,7 +1484,7 @@ mod tests {
     use crate::banks::Place;
     use crate::os_files::PresetBank;
 
-    struct DummyGuiContext;
+    pub(super) struct DummyGuiContext;
     impl GuiContext for DummyGuiContext {
         fn plugin_api(&self) -> nih_plug::prelude::PluginApi {
             nih_plug::prelude::PluginApi::Clap
@@ -1680,7 +1511,7 @@ mod tests {
     }
 
     /// An editor over a library of its own, without an engine to answer it.
-    fn test_editor(name: &str) -> (EditorUi, Place) {
+    pub(super) fn test_editor(name: &str) -> (EditorUi, Place) {
         let data =
             std::env::temp_dir().join(format!("heliosyn-editor-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);

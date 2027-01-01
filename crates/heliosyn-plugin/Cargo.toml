@@ -13,6 +13,7 @@ crate-type = ["cdylib", "lib"]
 heliosyn-core = { path = "../heliosyn-core" }
 zerosize-ui = { workspace = true }
 polysat = { workspace = true }
+zerosize-randomize = { workspace = true, features = ["ui"] }
 nih_plug = { workspace = true }
 nih_plug_egui = { workspace = true }
 rtrb = "0.3"
@@ -29,6 +30,7 @@ clap-wrapper = { version = "0.18", default-features = false, features = ["auv2",
 
 [dev-dependencies]
 png = "0.17"
+zerosize-randomize = { workspace = true, features = ["dev"] }
 
 [lints]
 workspace = true
