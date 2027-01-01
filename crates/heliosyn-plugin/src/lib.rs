@@ -8,6 +8,8 @@ pub mod bg3d;
 pub mod clock;
 pub mod editor;
 pub mod engine;
+pub mod igfx;
+pub mod igfx_map;
 pub mod init_patch;
 pub mod os_files;
 pub mod params;
@@ -97,6 +99,7 @@ impl HostState {
             cc_values,
             extra_ccs,
             scenes,
+            edited: false,
         })
     }
 }

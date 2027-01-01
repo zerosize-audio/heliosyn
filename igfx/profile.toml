@@ -1,0 +1,496 @@
+# What the parameter list doesn't say about this synth, for the training of RANDOM. Patterns are
+# regular expressions that have to match a whole parameter id; values are what the knobs show.
+
+[paths] # from the repository's root
+harness = "target/release/examples/igfx_harness"
+model = "crates/heliosyn-plugin/assets/igfx.igfx"
+
+# --- In tune ----------------------------------------------------------------------------------
+
+# In semitones over VCO 1. Octaves are settings of their own.
+[tuning.octaves."vco2.tune"]
+center = 0
+for = ["synth", "bass", "pad", "lead", "keys", "sequence", "ambient"]
+
+[tuning.neutral."vco2\\.detune"] # up to about 20 cents
+value = 16
+within = 16
+for = ["synth", "bass", "pad", "lead", "keys", "sequence", "ambient"]
+
+[tuning.neutral."rco[12]\\.fine"] # 6 cents a step
+value = 0
+within = 2
+for = ["synth", "bass", "pad", "lead", "keys", "sequence", "ambient"]
+
+# Routings 1 to 3 may go to pulse width, cutoff, resonance and the filter's input, but not to the
+# pitch. Routing 4 may, with an amount that makes a vibrato and no more: 24 is an eighth tone.
+[tuning.neutral."route[123]\\.to"]
+value = 5
+within = 2
+for = ["synth", "bass", "pad", "lead", "keys", "sequence", "ambient"]
+
+[tuning.neutral."route4\\.amount"]
+value = 12
+within = 12
+for = ["synth", "bass", "pad", "lead", "keys", "sequence", "ambient"]
+
+# --- Sounds that end ----------------------------------------------------------------------------
+
+# Pads need a release, and nothing may ring for more than some seconds.
+[tuning.neutral."env2\\.release"]
+value = 71
+within = 9
+for = ["pad", "ambient"]
+
+# SEQUENCE makes sounds to play sequences with: no LFO, as a source or as what opens a routing.
+[tuning.neutral."route[1234]\\.source[12]"]
+value = 3.5
+within = 3.5
+for = ["sequence"]
+
+[tuning.neutral."route[1234]\\.by"]
+value = 3
+within = 3
+for = ["sequence"]
+
+[sections]
+vco = "vco.*|noise.*"
+rco = "rco.*"
+filter = "filter.*|pole.*"
+env1 = "env1.*"
+amp = "env2.*|vca.*"
+lfo = "lfo.*"
+route1 = "route1.*"
+route2 = "route2.*"
+route3 = "route3.*"
+route4 = "route4.*"
+
+[search]
+redraw = ["rco1.wave", "rco2.wave"]
+
+# --- What makes two visits to the same slot differ. Amounts are in halves of the range. ---------
+# Nothing here has a limit above: a variation past it would count as out of tune.
+
+[[macros]]
+move = { "filter\\.cutoff" = 0.14 }
+[[macros]]
+move = { "filter\\.resonance" = 0.14 }
+[[macros]]
+move = { "filter\\.env" = 0.14, "env1\\.sustain" = 0.08 }
+[[macros]]
+move = { "env1\\.(decay|release)" = 0.09 }
+[[macros]]
+move = { "env2\\.decay" = 0.06 }
+[[macros]]
+move = { "env[12]\\.attack" = 0.05 }
+[[macros]]
+move = { "vco1\\.level" = 0.14, "vco2\\.level" = -0.14 }
+[[macros]]
+move = { "rco1\\.level" = 0.14, "rco2\\.level" = -0.14 }
+[[macros]]
+move = { "vco[12]\\.width" = 0.16 }
+[[macros]]
+move = { "lfo[12]\\.speed" = 0.1 }
+[[macros]]
+move = { "route[123]\\.amount" = 0.1 }
+[[macros]]
+move = { "rco\\.fm" = 0.06, "noise\\.level" = 0.06 }
+
+# --- What can't be heard ------------------------------------------------------------------------
+# An oscillator at level 0 may still be the source of a routing, so it has no rule here.
+
+# Routing 4 keeps its amount: its default is more than [tuning.neutral] lets a tuned sound have.
+[[inaudible]]
+when = { id = "route([123])\\.to", equals = 0 }
+reset = "route\\1\\..*"
+[[inaudible]]
+when = { id = "route4\\.to", equals = 0 }
+reset = "route4\\.(source.|by)"
+[[inaudible]]
+when = [{ id = "route([123])\\.source1", equals = 0 }, { id = "route\\1.source2", equals = 0 }]
+reset = "route\\1\\.(by|amount)"
+[[inaudible]]
+when = [{ id = "route4\\.source1", equals = 0 }, { id = "route4.source2", equals = 0 }]
+reset = "route4\\.by"
+[[inaudible]] # one wave, nothing to run through
+when = [{ id = "rco1\\.loop", equals = 0 }, { id = "rco2.loop", equals = 0 }]
+reset = "rco\\.(loop_start|sample_start|fine_loop)"
+[[inaudible]] # delays wait for a key only if the LFO starts with it
+when = { id = "(lfo\\d)\\.key", equals = 0 }
+reset = "\\1\\.delay"
+[[inaudible]]
+when = { id = "noise\\.level", equals = 0 }
+reset = "noise\\.pink"
+[[inaudible]]
+when = { id = "filter\\.env", equals = 0 }
+reset = "env1\\.invert"
+
+[[loudness]]
+level = "vco(\\d)\\.level"
+of = "vco\\1\\.(octave|width|pulse)"
+[[loudness]]
+level = "rco(\\d)\\.level"
+of = "rco\\1\\..*"
+[[loudness]]
+level = "route(\\d)\\.amount"
+of = "route\\1\\..*"
+
+# How much an error matters; 2 unless said otherwise, 9 for choices, 28 for tuning.
+[weights]
+"vco[12]\\.octave|rco[12]\\.octave" = 40
+"rco[12]\\.wave" = 90 # the next wave may be another sound altogether
+"rco\\.bank" = 20
+"rco[12]\\.loop" = 30
+"env2\\.attack" = 6
+"env2\\.(decay|sustain|release)" = 4
+"filter\\.cutoff" = 5
+
+# --- First guesses ------------------------------------------------------------------------------
+# Sources: 0 off, 1 saw, 2 pulse, 3 RCO, 4 envelope, 7 noise, 8 LFO. By: 1 the amount alone.
+# To: 1 and 2 the pitch of the VCOs, 3 and 4 their pulse width, 5 cutoff, 6 resonance, 7 filter in.
+
+[recipes.kick] # Techno: deep and round, or driven hard. VCO 2 is the body, since only it can be
+"pole[1234]\\.lowpass" = 1 # tuned between octaves: at 32' and 4 to 10 semitones up it ends at 41 to 58 Hz on C3
+"pole[1234]\\.offset" = [0, 40]
+"vca\\.env" = [110, 127]
+"vco2\\.octave" = 0
+"vco2\\.tune" = [4, 10]
+"vco2\\.detune" = [0, 40]
+"vco2\\.sync" = 0
+"vco2\\.pulse" = [0, 1]
+"vco2\\.level" = [100, 127]
+"vco1\\.octave" = 0
+"vco1\\.level" = [0, 30]
+"noise\\.level" = [0, 25]
+"rco[12]\\.level" = [0, 60]
+"rco[12]\\.octave" = 1
+"rco[12]\\.fine" = [-80, -20]
+"rco[12]\\.loop" = 0
+"rco\\.bank" = [0, 4]
+"rco\\.fm" = [0, 40]
+"filter\\.cutoff" = [15, 90]
+"filter\\.resonance" = [0, 110]
+"filter\\.env" = [20, 127]
+"env1\\.invert" = 0
+"filter\\.track" = [0, 64]
+"env1\\.attack" = 0
+"env1\\.decay" = [14, 38]
+"env1\\.sustain" = 0
+"env1\\.release" = [14, 38]
+"env2\\.attack" = [0, 3]
+"env2\\.decay" = [54, 78]
+"env2\\.sustain" = 0
+"env2\\.release" = [54, 78]
+"route[12]\\.source1" = 4
+"route[12]\\.source2" = 0
+"route[12]\\.by" = 1
+"route[12]\\.to" = 2
+"route[12]\\.amount" = [40, 127]
+"route[34]\\.source1" = [0, 3] # the filter overdriven by its own input
+"route[34]\\.source2" = [0, 3]
+"route[34]\\.by" = 1
+"route[34]\\.to" = 7
+"route[34]\\.amount" = [20, 127]
+"lfo[12]\\.fast" = 0
+
+[recipes.snare] # a shell at 130 to 330 Hz that drops a little, and noise over it
+"vca\\.env" = [110, 127]
+"noise\\.level" = [80, 127]
+"noise\\.pink" = [0, 1]
+"vco[12]\\.octave" = [2, 3]
+"vco2\\.tune" = [0, 12]
+"vco[12]\\.level" = [50, 127]
+"rco[12]\\.level" = [0, 60]
+"rco[12]\\.loop" = 0
+"filter\\.cutoff" = [70, 127]
+"filter\\.resonance" = [0, 60]
+"filter\\.env" = [0, 80]
+"env1\\.attack" = 0
+"env1\\.decay" = [10, 40]
+"env1\\.sustain" = 0
+"env1\\.release" = [10, 40]
+"env2\\.attack" = [0, 2]
+"env2\\.decay" = [45, 68]
+"env2\\.sustain" = 0
+"env2\\.release" = [45, 68]
+"route[12]\\.source1" = 4
+"route[12]\\.source2" = 0
+"route[12]\\.by" = 1
+"route1\\.to" = [0, 1]
+"route2\\.to" = [0, 2]
+"route[12]\\.amount" = [20, 80]
+"route[34]\\.source1" = 7 # noise once more, straight into the filter
+"route[34]\\.source2" = 0
+"route[34]\\.by" = 1
+"route[34]\\.to" = 7
+"route[34]\\.amount" = [40, 127]
+
+[recipes.hat] # white noise, or oscillators against each other, through high-passes
+"vca\\.env" = [110, 127]
+"noise\\.level" = [60, 127]
+"noise\\.pink" = 0
+"vco[12]\\.level" = [0, 60]
+"rco[12]\\.level" = [0, 100]
+"rco\\.bank" = [2, 6]
+"rco[12]\\.octave" = 2
+"rco\\.fm" = [0, 250]
+"filter\\.cutoff" = [90, 127]
+"filter\\.resonance" = [0, 120]
+"pole[1234]\\.lowpass" = [0, 1]
+"pole[1]\\.lowpass" = 0
+"env2\\.attack" = [0, 3]
+"env2\\.decay" = [28, 60]
+"env2\\.sustain" = 0
+"env2\\.release" = [28, 60]
+"route[1234]\\.source1" = 7 # noise once more, straight into the filter
+"route[1234]\\.source2" = 0
+"route[1234]\\.by" = 1
+"route[1234]\\.to" = 7
+"route[1234]\\.amount" = [60, 127]
+
+[recipes.cymbal] # noise and metal through high-passes, struck once: it falls, key held or not
+"vca\\.env" = [110, 127]
+"noise\\.level" = [70, 127]
+"noise\\.pink" = 0
+"vco[12]\\.level" = [0, 50]
+"vco[12]\\.octave" = [3, 4]
+"rco[12]\\.level" = [0, 80]
+"rco\\.bank" = [2, 6]
+"rco[12]\\.octave" = 2
+"rco[12]\\.loop" = 0
+"rco\\.fm" = [0, 250]
+"filter\\.cutoff" = [90, 127]
+"filter\\.resonance" = [0, 50]
+"pole[1234]\\.lowpass" = [0, 1]
+"pole[1]\\.lowpass" = 0
+"env2\\.attack" = [0, 2]
+"env2\\.decay" = [62, 84]
+"env2\\.sustain" = 0
+"env2\\.release" = [62, 84]
+"route[12]\\.source1" = 7 # noise once more, straight into the filter
+"route[12]\\.source2" = 0
+"route[12]\\.by" = 1
+"route[34]\\.source1" = [1, 3] # oscillators times oscillators
+"route[34]\\.source2" = 0
+"route[34]\\.by" = [1, 8]
+"route[1234]\\.to" = 7
+"route[1234]\\.amount" = [40, 127]
+
+[recipes.percussion]
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 30]
+"env1\\.attack" = 0
+"env1\\.decay" = [15, 50]
+"env1\\.sustain" = 0
+"env2\\.attack" = [0, 3]
+"env2\\.decay" = [38, 64]
+"env2\\.sustain" = 0
+"env2\\.release" = [38, 64]
+
+[recipes.bass] # two octaves under the key, so that it's a bass from the middle of the keyboard too
+"pole[1234]\\.lowpass" = 1
+"pole[1234]\\.offset" = [0, 40]
+"vca\\.env" = [110, 127]
+"vco1\\.octave" = 0
+"vco2\\.octave" = [0, 1]
+"vco[12]\\.level" = [60, 127]
+"rco[12]\\.octave" = 0
+"rco[12]\\.loop" = 0
+"rco\\.fm" = [0, 30]
+"noise\\.level" = 0
+"filter\\.cutoff" = [20, 62]
+"filter\\.env" = [0, 90]
+"filter\\.resonance" = [0, 100]
+"env1\\.attack" = 0
+"env1\\.decay" = [20, 70]
+"env2\\.attack" = [0, 8]
+"env2\\.decay" = [60, 100]
+"env2\\.sustain" = [40, 127]
+"env2\\.release" = [10, 45]
+"route[1234]\\.source1" = [0, 8]
+"route[1234]\\.source2" = 0
+"route[1234]\\.by" = 1
+
+[recipes.lead]
+"pole[123]\\.lowpass" = 1
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 15]
+"filter\\.cutoff" = [50, 110]
+"env2\\.attack" = [0, 25]
+"env2\\.sustain" = [80, 127]
+"env2\\.release" = [20, 65]
+
+[recipes.synth]
+"pole[123]\\.lowpass" = 1
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 20]
+"filter\\.cutoff" = [40, 100]
+"env2\\.attack" = [20, 48]
+"env2\\.sustain" = [80, 127]
+"env2\\.release" = [30, 66]
+
+[recipes.keys]
+"pole[123]\\.lowpass" = 1
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 10]
+"rco[12]\\.level" = [50, 127]
+"filter\\.cutoff" = [40, 110]
+"env2\\.attack" = [0, 5]
+"env2\\.decay" = [60, 82]
+"env2\\.sustain" = [0, 50]
+"env2\\.release" = [30, 64]
+
+[recipes.pad]
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 25]
+"filter\\.cutoff" = [35, 90]
+"env2\\.attack" = [48, 66]
+"env2\\.sustain" = [80, 127]
+
+[recipes.ambient]
+"vca\\.env" = [110, 127]
+"filter\\.cutoff" = [30, 90]
+"env2\\.attack" = [58, 74]
+"env2\\.sustain" = [80, 127]
+
+[recipes.sequence]
+"pole[123]\\.lowpass" = 1
+"vca\\.env" = [110, 127]
+"noise\\.level" = [0, 10]
+"filter\\.cutoff" = [20, 90]
+"filter\\.env" = [0, 127]
+"env1\\.attack" = 0
+"env1\\.decay" = [25, 65]
+"env2\\.attack" = [0, 4]
+"env2\\.decay" = [45, 90]
+"env2\\.release" = [5, 45]
+
+[recipes.sfx] # envelopes and LFOs on the pitch
+"vca\\.env" = [110, 127]
+"route[12]\\.source1" = [0, 8]
+"route[12]\\.by" = [1, 8]
+"route[12]\\.to" = [1, 7]
+"route[12]\\.amount" = [60, 127]
+"env1\\.decay" = [55, 90]
+"env1\\.sustain" = [0, 60]
+
+[recipes.atonal]
+"vca\\.env" = [110, 127]
+"rco\\.bank" = [2, 6]
+"rco\\.fm" = [0, 250]
+"route[12]\\.amount" = [50, 127]
+"env2\\.sustain" = [60, 127]
+
+# --- Limits of this synth -----------------------------------------------------------------------
+
+# crackle, whistle, fall, held_fall, shell and deep_mid_key are measured in train.py.
+
+[gates.kick]
+loud = [-19, 0]
+end_pitch = [38, 61]
+# Deep and round for Berlin, or driven until it's all there is for hardtechno.
+either = [{ drive = [-28, -6.5], body_ms = [140, 450], drop_ms = [6, 100] }, { drive = [-7.5, 6], loud = [-16, 0], body_ms = [100, 450] }]
+drive = [-34, 6]
+
+[gates.snare]
+sub = [0, 0.08]
+"bass+lowmid" = [0.15, 0.8]
+shell = [0.10, 0.75]
+attack = [0, 0.02]
+loud = [-26, 0]
+length = [0.11, 0.42]
+fall = [-150, -18]
+whistle = [0, 0.2]
+crackle = [0, 0.9]
+
+[gates.cymbal]
+attack = [0, 0.03]
+length = [0.42, 0.79]
+fall = [-28, -5]
+held_fall = [-150, -9]
+whistle = [0, 0.2]
+crackle = [0, 0.9]
+brightness = [4400, 12000]
+
+[gates.hat]
+whistle = [0, 0.3]
+crackle = [0, 0.9]
+
+[gates.bass]
+register = [-2.2, -1.8]
+deep_mid_key = [0.3, 1]
+audible = [0.25, 1]
+crackle = [0, 0.7]
+
+[gates.percussion]
+crackle = [0, 0.9]
+[gates.synth]
+crackle = [0, 0.8]
+[gates.pad]
+crackle = [0, 0.7]
+[gates.lead]
+crackle = [0, 0.8]
+[gates.keys]
+crackle = [0, 0.7]
+[gates.ambient]
+crackle = [0, 0.7]
+[gates.sequence]
+crackle = [0, 0.9]
+[gates.sfx]
+crackle = [0, 1.1]
+[gates.atonal]
+crackle = [0, 1.1]
+[gates.experimental]
+crackle = [0, 1.1]
+[gates.weird]
+crackle = [0, 1.3]
+
+# --- What `breed` keeps apart -------------------------------------------------------------------
+
+[kinds.kick]
+end_pitch = [46, 52]
+drive = [-15, -8, -2]
+click = [-24, -12]
+body_ms = [160, 260]
+drop_ms = [35, 70]
+
+[kinds.snare]
+brightness = [2000, 3000, 4500]
+length = [0.16, 0.24]
+shell = [0.18, 0.32]
+whistle = [0.03, 0.06]
+drop = [0.6, 1.5]
+
+[kinds.cymbal]
+brightness = [6000, 7500, 9500]
+whistle = [0.03, 0.08]
+fall = [-18, -11]
+highmid = [0.05, 0.2]
+
+[kinds.hat]
+brightness = [6000, 8000, 10500]
+whistle = [0.03, 0.1]
+length = [0.09, 0.17, 0.26]
+
+[kinds.bass]
+sustain = [0.2, 0.5]
+brightness = [110, 180, 300]
+movement = [40, 120]
+audible = [0.4, 0.6]
+deep_mid_key = [0.5, 0.7]
+
+[kinds.percussion]
+brightness = [600, 900, 1500, 2500]
+length = [0.08, 0.15, 0.25]
+movement = [120, 300, 700]
+end_pitch = [100, 180, 320]
+
+[kinds.ambient]
+brightness = [300, 600, 1200]
+movement = [60, 200]
+tail = [0.3, 0.6]
+
+[kinds.keys]
+brightness = [500, 1000, 1800]
+length = [0.5, 0.9]
+movement = [80, 250]

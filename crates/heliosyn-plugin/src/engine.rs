@@ -147,6 +147,8 @@ pub struct RestorePatchPayload {
     pub cc_values: [i32; NUM_CC_PARAMS],
     pub extra_ccs: [(u8, i32); 5],
     pub scenes: Option<SavedScenes>,
+    /// It is the patch that was loaded before with changes, so the editor keeps marking them.
+    pub edited: bool,
 }
 
 /// Live 256-sample waveform snapshots read directly from the TMS320C25 external Wave Flash
@@ -823,6 +825,7 @@ fn worker_loop(
                         cc_values,
                         extra_ccs,
                         scenes,
+                        edited,
                     } = *boxed;
                     if let Some(id) = patch.bank {
                         restore_bank(&mut engine, shared, id);
@@ -835,6 +838,7 @@ fn worker_loop(
                             &cc_values,
                             &extra_ccs,
                             scenes,
+                            edited,
                         );
                         loaded_cc.track(&words);
                     }
@@ -1307,6 +1311,7 @@ fn apply_persisted_patch(
     cc_values: &[i32; NUM_CC_PARAMS],
     extra_ccs: &[(u8, i32); 5],
     scenes: Option<SavedScenes>,
+    edited: bool,
 ) -> [u16; 64] {
     // 1. Load all 64 packed Single patch words through the firmware's real `Load Single` (`0x48E5`)
     //    via NVRAM + MIDI Program Change 0 (`0xC0 0x00`), updating every CV, latch, RCO, LFO,
@@ -1316,7 +1321,6 @@ fn apply_persisted_patch(
     let knobs = packed_patch.pack_words(cc_values, &extra_vals);
     let Single { words, morph } = SavedScenes::single(scenes, knobs);
     engine.send_sysex_single_patch_live(0, &words, morph);
-    shared.refer_to_morph(morph);
     shared.sysex_tx_count.fetch_add(1, Ordering::Relaxed);
 
     // 2. Sync the 2 global (non-patch) CCs: Master Volume (CC 7) and External Input Level (CC 13).
@@ -1332,6 +1336,10 @@ fn apply_persisted_patch(
         engine.apply_multi_mode(0, true, patch.multi.index, &mw);
     }
 
+    if edited {
+        return words;
+    }
+    shared.refer_to_morph(morph);
     shared.program_index.store(patch.program, Ordering::Relaxed);
     *shared
         .stored_cc
@@ -1435,6 +1443,7 @@ mod tests {
                 cc_values: ccs,
                 extra_ccs: [(40, 0), (41, 0), (42, 0), (43, 0), (10, 0)],
                 scenes: None,
+                edited: false,
             })));
         worker
             .shared
@@ -1879,6 +1888,7 @@ mod tests {
             cc_values: PARAM_DEFAULTS,
             extra_ccs: EXTRA_PARAM_CC.map(|cc| (cc, 0)),
             scenes: None,
+            edited: false,
         };
         worker
             .shared
@@ -1971,6 +1981,7 @@ mod tests {
                 cc_values: PARAM_DEFAULTS,
                 extra_ccs: EXTRA_PARAM_CC.map(|cc| (cc, 0)),
                 scenes: project,
+                edited: false,
             })));
         run_and_read_patch(&mut worker);
         assert_eq!(saved(&worker), project);

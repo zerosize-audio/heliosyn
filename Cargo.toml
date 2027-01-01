@@ -34,6 +34,9 @@ zerosize-xmod = { git = "https://github.com/zerosize-audio/mod.git", branch = "m
 zerosize-xmod-link = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
 zerosize-xmod-ui = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
 
+# The randomizer behind RANDOM, shared by the Zerosize Audio synths.
+zerosize-randomize = { git = "https://github.com/zerosize-audio/randomize.git", branch = "main" }
+
 # Plugin framework (patched to vendor/ for zoom-aware egui-baseview, HiDPI resize grip,
 # offline render mode reporting, and warning-free Rust 1.97 builds).
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs"] }

@@ -72,9 +72,20 @@ Click a patch to select it, and double-click it or press **LOAD** to play it. **
 
 **MANAGE** lists the banks, where you can open, rename, reorder, export and remove them. The banks stay on your computer and are there in every project. A project saves its sound, but a multi plays the presets of its bank, so keep the bank if you use one.
 
+## RANDOM
+
+RANDOM on HOME makes a new sound with a small neural network that runs on your computer. It was trained on this synth: the sounds it learned from were found by playing patches on the emulated hardware and measuring what came out. No factory presets were used.
+
+- **TYPE** is what it makes: a bass, pad, lead, kick, hat and so on. Picking a type makes a sound of it at once. SEQUENCE makes short, steady sounds to play sequences with.
+- **AMOUNT** is how far the patch moves towards the new sound. At 100% it is a whole new sound, at 20% a variation of yours.
+- **SCOPE** changes only one part of the patch: OSC (the VCOs, RCOs and noise), FILTER, or MOD (the envelopes, LFOs and routings).
+- **UNDO** goes back up to 32 steps, to the exact patch.
+
+It leaves the volume, saturator, arpeggiator, MIDI controllers and pan as they are. A whole new sound also switches off glide and velocity modulation, which were set for the old one. It was trained with the built-in waves, so with [waves of your own](#presets-and-waves) its sounds come out different.
+
 ## The editor
 
-Each part of the synth has its own page: VCO, RCO, FILTER, ENV/LFO and ROUTING. HOME has the signal path, eight main knobs and a RANDOM button that changes the current patch by as much as you ask. ANALYZER shows the spectrum, levels and waveform.
+Each part of the synth has its own page: VCO, RCO, FILTER, ENV/LFO and ROUTING. HOME has the signal path, eight main knobs and [RANDOM](#random), which makes new sounds. ANALYZER shows the spectrum, levels and waveform.
 
 ![The ROUTING page](docs/media/routing.png)
 
@@ -172,6 +183,6 @@ To release, set the version in `crates/heliosyn-plugin/Cargo.toml` and push note
 
 ## License and credits
 
-The code is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer, and the built-in waves are CC0. The libraries in `vendor/` keep their own licenses (ISC and MIT). The plugins link [vst3-sys](https://github.com/RustAudio/vst3-sys), which is GPL-3.0, and all formats come from the same binary, so the built plugins are under the GPL-3.0 as a whole. The VCOs use [cb-spmp](https://github.com/zerosize-audio/cb-spmp), the filter and VCA [exco](https://github.com/zerosize-audio/exco), the saturator [polysat](https://github.com/zerosize-audio/polysat), modulation between synths [zerosize-xmod](https://github.com/zerosize-audio/mod), and the editor [zerosize-ui](https://github.com/zerosize-audio/ui). Plugin framework: [nih-plug](https://github.com/robbert-vdh/nih-plug). Audio Unit: [clap-wrapper](https://github.com/free-audio/clap-wrapper), with Apple's AudioUnitSDK.
+The code is [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), whichever you prefer, and the built-in waves are CC0. The libraries in `vendor/` keep their own licenses (ISC and MIT). The plugins link [vst3-sys](https://github.com/RustAudio/vst3-sys), which is GPL-3.0, and all formats come from the same binary, so the built plugins are under the GPL-3.0 as a whole. The VCOs use [cb-spmp](https://github.com/zerosize-audio/cb-spmp), the filter and VCA [exco](https://github.com/zerosize-audio/exco), the saturator [polysat](https://github.com/zerosize-audio/polysat), RANDOM [zerosize-randomize](https://github.com/zerosize-audio/randomize) (MIT or Apache-2.0), modulation between synths [zerosize-xmod](https://github.com/zerosize-audio/mod), and the editor [zerosize-ui](https://github.com/zerosize-audio/ui). Plugin framework: [nih-plug](https://github.com/robbert-vdh/nih-plug). Audio Unit: [clap-wrapper](https://github.com/free-audio/clap-wrapper), with Apple's AudioUnitSDK.
 
 Heliosyn is an independent project. It isn't made, endorsed or supported by JoMoX, so please don't ask them for help with it. It isn't connected to UVI or its PX SunBox instrument either. JoMoX and SunSyn are names of JoMoX El. Musikinstrumente GmbH, used here only to say what the plugin emulates. The OS, presets and waves are JoMoX's copyright: get them from JoMoX's website and don't redistribute them, with this plugin or without it. VST is a trademark of Steinberg Media Technologies GmbH.
