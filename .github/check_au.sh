@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs the built Audio Unit, runs Apple's validation for both kinds of Mac
-# and resizes the editor.
+# Installs the built Audio Unit, runs Apple's validation for both kinds of Mac,
+# resizes the editor and opens the dialog for the OS file.
 set -euo pipefail
 folder="$HOME/Library/Audio/Plug-Ins/Components"
 mkdir -p "$folder"
@@ -15,3 +15,10 @@ done
 clang -fobjc-arc -Wall -Wno-deprecated-declarations -framework AudioToolbox -framework Cocoa -framework CoreAudioKit \
   .github/au_resize.m -o target/au_resize
 target/au_resize Snbx Zrsz
+clang -fobjc-arc -Wall -Wno-deprecated-declarations -framework AudioToolbox -framework Cocoa -framework CoreAudioKit \
+  .github/au_dialog.m -o target/au_dialog
+# Cancelled, a file that is no OS, no dialog from macOS, and the editor closed under the dialog.
+for what in cancel pick none close; do
+  echo "The dialog for the OS file: $what"
+  target/au_dialog Snbx Zrsz "$what"
+done
