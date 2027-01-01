@@ -40,7 +40,7 @@ use nih_plug_egui::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui
 use zerosize_randomize::ui::IgfxUiState;
 use zerosize_ui::{
     Button, Capsule, Field, Header, Knob, KnobSize, Label, Node, NodeLayout, NodeState, Readout,
-    Skin, Switch, TabBar, Type, body, faceplate, metrics, patch_stepper, rule, signal_chain,
+    Skin, Switch, TabBar, Type, bands, body, faceplate, metrics, patch_stepper, rule, signal_chain,
 };
 
 use crate::analyzer::AnalyzerState;
@@ -720,13 +720,14 @@ impl EditorUi {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(root, |ui| {
-                // 1. Faceplate ground fill & 1 px architectural border
+                // 1. Ground fill
                 let plate = faceplate(ui);
 
                 // 2. Sculta 3D CAD OpenGL 3.2 Core architectural hidden-line background
                 self.bg3d.paint_into_faceplate(ui, plate);
 
-                // 3. Top Header bar (60 px)
+                // 3. Header (60 px) on the kit's band, which the tab bar has too; over the background
+                bands(ui, ui.max_rect());
                 self.draw_header(ui, setter);
 
                 // 4. Active page body (or BYO OS onboarding screen when OS is missing on synth tabs)
@@ -764,16 +765,9 @@ impl EditorUi {
                 }
 
                 // 5. Bottom TabBar (80 px)
-                at(
-                    ui,
-                    Rect::from_min_max(
-                        Pos2::new(plate.left(), plate.bottom() - metrics::TABBAR_H),
-                        plate.right_bottom(),
-                    ),
-                    |ui| {
-                        ui.add(TabBar::new(&mut self.page, &TAB_NAMES));
-                    },
-                );
+                at(ui, metrics::tabbar_rect(ui.max_rect()), |ui| {
+                    ui.add(TabBar::new(&mut self.page, &TAB_NAMES));
+                });
 
                 // 6. Aspect-locked bottom-right resize grip
                 scale::grip(ui, &self.params.editor_state);
