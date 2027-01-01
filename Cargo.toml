@@ -63,3 +63,5 @@ strip = "none"
 nice-plug = { path = "vendor/nice-plug" }
 nice-plug-core = { path = "vendor/nice-plug-core" }
 egui-baseview = { path = "vendor/egui-baseview" }
+# baseview with a close on Linux that always waits for the window's thread, from the UI kit.
+baseview = { git = "https://github.com/zerosize-audio/ui.git", branch = "main" }
