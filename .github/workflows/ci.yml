@@ -68,7 +68,7 @@ jobs:
 
       - name: Linux packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS libegl1 libgl1-mesa-dri
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS libegl1 libgl1-mesa-dri xvfb
 
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - if: runner.os == 'macOS'
@@ -79,12 +79,22 @@ jobs:
           key: ${{ matrix.name }}
 
       - name: Test
-        run: cargo test --workspace --release --locked --no-fail-fast
+        run: |
+          cargo test --workspace --release --locked --no-fail-fast
+          cargo test -p egui-baseview --release --locked
 
       # The Intel half of the universal build has its own SIMD code; Rosetta runs it here.
       - name: Test (x86_64)
         if: runner.os == 'macOS'
         run: cargo test --workspace --release --locked --no-fail-fast --target x86_64-apple-darwin
+
+      # Xvfb is a display without a screen, and Mesa draws on it without a graphics card.
+      - name: Check the editor's window
+        if: runner.os != 'Windows'
+        timeout-minutes: 10
+        run: |
+          check="cargo run --release --locked -p heliosyn-plugin --example window -- check"
+          if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a -s '-screen 0 1280x1024x24' $check; else $check; fi
 
       - name: Bundle
         run: cargo xtask ${{ matrix.bundle }} heliosyn-plugin --release --locked
@@ -125,7 +135,6 @@ jobs:
           mkdir -p "dist/$dir"
           cp -R target/bundled/heliosyn.* LICENSE-MIT LICENSE-APACHE "dist/$dir/"
           cp ".github/install/${{ matrix.name }}.txt" "dist/$dir/INSTALL.txt"
-          cp .github/install/GPL-3.0.txt "dist/$dir/"
           python3 .github/licenses.py "dist/$dir/THIRD-PARTY.txt"
           cd dist
           if [[ "$RUNNER_OS" == Windows ]]; then

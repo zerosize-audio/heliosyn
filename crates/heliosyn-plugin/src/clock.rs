@@ -1,6 +1,6 @@
 //! The MIDI clock of the synth, made from the tempo and song position of the host.
 
-use nih_plug::prelude::Transport;
+use nice_plug::prelude::Transport;
 
 /// MIDI clocks per quarter note.
 const CLOCKS_PER_BEAT: f64 = 24.0;

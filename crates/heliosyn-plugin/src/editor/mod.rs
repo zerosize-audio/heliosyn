@@ -23,6 +23,7 @@ mod pages_vco;
 mod random;
 pub mod snapshot;
 mod widgets;
+mod window;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -32,11 +33,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use heliosyn_core::SingleEdit;
 use heliosyn_core::morph::FilterState;
-use nih_plug::prelude::{Editor, IntParam, ParamSetter};
-use nih_plug_egui::create_egui_editor;
-use nih_plug_egui::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use nice_plug::prelude::{IntParam, ParamSetter};
 use zerosize_randomize::ui::IgfxUiState;
 use zerosize_ui::{
     Button, Capsule, Field, Header, Knob, KnobSize, Label, Node, NodeLayout, NodeState, Readout,
@@ -56,6 +56,8 @@ use crate::scale;
 use crate::scenes::{SavedScenes, Single};
 use crate::settings::{self, Settings};
 use crate::wav_rom::{self, WaveImportMode};
+
+pub use window::{EditorWindow, FRAMES};
 
 /// All 12 Heliosyn pages in canonical tab-bar order (matches `BgView::ALL`).
 pub const TAB_NAMES: [&str; 12] = [
@@ -773,6 +775,9 @@ impl EditorUi {
                 scale::grip(ui, &self.params.editor_state);
             });
 
+        // After the zoom, which it is counted in.
+        scale::send_request(ctx, &self.params.editor_state);
+
         if self.dialog_in_flight.load(Ordering::Acquire) {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -1430,9 +1435,7 @@ impl EditorUi {
         );
 
         if let Some(s) = requested_scale {
-            self.params
-                .editor_state
-                .set_requested_size(scale::size_for(s));
+            self.params.editor_state.request(scale::size_for(s));
         }
         if settings_dirty {
             self.persist_settings();
@@ -1467,22 +1470,10 @@ impl EditorUi {
     }
 }
 
-/// Builds the `nih_plug_egui` editor wired directly to `zerosize-ui` and `HELIOSYN_SKIN`.
-pub fn create(params: Arc<HeliosynParams>, shared: Arc<Shared>) -> Option<Box<dyn Editor>> {
-    let editor_state = params.editor_state.clone();
-    let ui_state = EditorUi::new(params, shared);
-
-    create_egui_editor(
-        editor_state,
-        ui_state,
-        |ctx, state| {
-            zerosize_ui::install(ctx, crate::HELIOSYN_SKIN);
-            state.bg3d.reset_gl_context();
-        },
-        |ui, setter, state| {
-            state.draw(ui, setter);
-        },
-    )
+/// The editor of a plugin with `params`, drawn with `zerosize-ui` and `HELIOSYN_SKIN`.
+#[must_use]
+pub fn create(params: Arc<HeliosynParams>, shared: Arc<Shared>) -> EditorWindow {
+    EditorWindow::new(EditorUi::new(params, shared))
 }
 
 #[cfg(test)]
@@ -1490,8 +1481,7 @@ mod tests {
     use heliosyn_core::morph::Morph;
 
     use super::*;
-    use nih_plug::prelude::GuiContext;
-    use nih_plug_egui::next_repaint;
+    use nice_plug::prelude::{GuiContextInner, ParamPtr, PluginApi, PluginState};
 
     use zerosize_ui::Step;
 
@@ -1499,29 +1489,22 @@ mod tests {
     use crate::os_files::PresetBank;
 
     pub(super) struct DummyGuiContext;
-    impl GuiContext for DummyGuiContext {
-        fn plugin_api(&self) -> nih_plug::prelude::PluginApi {
-            nih_plug::prelude::PluginApi::Clap
+    impl GuiContextInner for DummyGuiContext {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
         }
-        fn request_resize(&self) -> bool {
-            false
-        }
-        unsafe fn raw_begin_set_parameter(&self, _param: nih_plug::prelude::ParamPtr) {}
-        unsafe fn raw_set_parameter_normalized(
-            &self,
-            _param: nih_plug::prelude::ParamPtr,
-            _normalized: f32,
-        ) {
-        }
-        unsafe fn raw_end_set_parameter(&self, _param: nih_plug::prelude::ParamPtr) {}
-        fn get_state(&self) -> nih_plug::prelude::PluginState {
-            nih_plug::prelude::PluginState {
+        unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {}
+        unsafe fn raw_set_parameter_normalized(&self, _param: ParamPtr, _normalized: f32) {}
+        unsafe fn raw_end_set_parameter(&self, _param: ParamPtr) {}
+        fn get_state(&self) -> PluginState {
+            PluginState {
                 version: "1".to_owned(),
                 params: std::collections::BTreeMap::new(),
                 fields: std::collections::BTreeMap::new(),
             }
         }
-        fn set_state(&self, _state: nih_plug::prelude::PluginState) {}
+        fn set_state(&self, _state: PluginState) {}
+        fn request_restart(&self) {}
     }
 
     /// An editor over a library of its own, without an engine to answer it.
@@ -1799,25 +1782,6 @@ mod tests {
         ui.step_program(Step::Next);
         assert_eq!(ui.sent(), ["open Two", "select 0"]);
         std::fs::remove_dir_all(place.data).unwrap();
-    }
-
-    #[test]
-    fn idle_background_keeps_painting_on_fast_displays() {
-        // Each frame runs a pass that asks for a repaint in 33 ms, however short the frame is.
-        for frame_ms in [4, 7, 15, 16] {
-            let start = Instant::now();
-            let (mut due, mut painted) = (Some(start), 0);
-            for ms in (0..2000).step_by(frame_ms) {
-                let now = start + Duration::from_millis(ms);
-                let paint = due.is_some_and(|t| now >= t);
-                painted += i32::from(paint);
-                due = next_repaint(due, paint, now, Duration::from_millis(33));
-            }
-            assert!(
-                (40..=61).contains(&painted),
-                "{painted} in 2 s at {frame_ms} ms"
-            );
-        }
     }
 
     #[test]

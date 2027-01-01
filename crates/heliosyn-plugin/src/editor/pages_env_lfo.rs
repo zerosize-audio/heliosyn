@@ -4,8 +4,8 @@
 
 use std::sync::PoisonError;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Align, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align, Layout, Rect, Ui, pos2, vec2};
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::{Capsule, Envelope, KnobSize, Label, Segment, Type, metrics, rule};
 
 use crate::editor::widgets::{at, deep_knob, named_stepper};

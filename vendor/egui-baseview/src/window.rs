@@ -1,158 +1,417 @@
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use baseview::dpi::{LogicalPosition, LogicalSize, Size};
 use baseview::{
-    Event, EventStatus, PhySize, Window, WindowHandle, WindowHandler, WindowOpenOptions,
-    WindowScalePolicy,
+    Event, EventStatus, HandlerError, ParentWindowHandle, Window, WindowContext, WindowHandler,
+    WindowSettings, WindowSize,
 };
 use copypasta::ClipboardProvider;
-use egui::{pos2, vec2, Pos2, Rect, Rgba, ViewportCommand};
+use egui::{FullOutput, Pos2, Rect, Rgba, ViewportCommand, pos2, vec2};
 use keyboard_types::Modifiers;
-use raw_window_handle::HasRawWindowHandle;
+use raw_window_handle::HasWindowHandle;
 
-use crate::{renderer::Renderer, GraphicsConfig};
+use crate::App;
+use crate::reentry::Reentry;
+use crate::repaint::NextFrame;
+use crate::{GraphicsConfig, renderer::Renderer};
 
-pub struct Queue<'a> {
-    bg_color: &'a mut Rgba,
-    close_requested: &'a mut bool,
-    physical_size: &'a mut PhySize,
+#[cfg(all(feature = "log", not(feature = "tracing")))]
+use log::{error, warn};
+#[cfg(feature = "tracing")]
+use tracing::{error, warn};
+
+/// A realtime-safe handle to request a update & repaint for an egui app.
+///
+/// This can be used, for example, to notify the GUI that the value of a decibel
+/// meter has changed.
+#[derive(Debug, Clone)]
+pub struct RepaintNotifier {
+    repaint: Arc<AtomicBool>,
 }
 
-impl<'a> Queue<'a> {
-    pub(crate) fn new(
-        bg_color: &'a mut Rgba,
-        close_requested: &'a mut bool,
-        physical_size: &'a mut PhySize,
+impl RepaintNotifier {
+    pub fn new() -> Self {
+        Self {
+            repaint: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
+    pub fn request_repaint(&self) {
+        self.repaint.store(true, Ordering::Relaxed);
+    }
+
+    pub fn request_repaint_with(&self, repaint: bool) {
+        if repaint {
+            self.repaint.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn repaint_requested(&self) -> bool {
+        self.repaint.swap(false, Ordering::Relaxed)
+    }
+}
+
+impl Default for RepaintNotifier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Settings used when creating a new window
+#[derive(Debug, Clone)]
+pub struct EguiWindowSettings {
+    /// The window title.
+    pub title: String,
+
+    /// The size of the window, either in physical or logical coordinates.
+    pub size: Size,
+
+    /// The minimum window size. Set to `None` for no minimum size.
+    pub min_size: Option<Size>,
+    /// The maximum window size. Set to `None` for no maximum size.
+    pub max_size: Option<Size>,
+
+    /// Whether the window can be resized.
+    pub resizable: bool,
+
+    /// The amount of zoom (scaling) to apply. This is applied on top of the
+    /// system's native scaling factor.
+    ///
+    /// The zoom factor can also be changed later with
+    /// [`Context::set_zoom_factor()`](egui::Context::set_zoom_factor).
+    pub zoom_factor: f32,
+
+    /// The graphics configuration
+    pub graphics: GraphicsConfig,
+
+    /// If the window is to be embedded in a parent window, the handle to that window.
+    ///
+    /// If `None`, the window will be standalone.
+    pub parent: Option<ParentWindowHandle>,
+
+    /// If the window expects to have a parent when first displayed.
+    ///
+    /// Setting this will delay the actual creation of the window until the parent is set (unless
+    /// the window is shown first).
+    ///
+    /// If the `parent` field is already set, this does nothing and is ignored.
+    pub wait_for_parent: bool,
+
+    /// A fallback scale factor, if Baseview couldn't get one from the platform.
+    ///
+    /// If the platform does already provide an accurate scaling factor, this doesn't do anything.
+    ///
+    /// If the given fallback scale factor is actually useful and different from the current one
+    /// (1.0 by default), this will resize and redraw the window accordingly.
+    ///
+    /// # Platform compatibility notes.
+    ///
+    /// On Win32, this value is used if running on early versions of Windows 10 (or earlier).
+    ///
+    /// On X11, this value is used if no `Xft.dpi`setting is set.
+    ///
+    /// On macOS, this function is always a no-op.
+    pub fallback_scale_factor: Option<f64>,
+
+    /// A realtime-safe handle to request an update & repaint for an egui app.
+    ///
+    /// This can be used, for example, to notify the GUI that the value of a decibel
+    /// meter has changed.
+    pub repaint_notifier: Option<RepaintNotifier>,
+
+    /// The rate at which the [`repaint_notifier`](EguiWindowSettings::repaint_notifier) will be
+    /// polled.
+    ///
+    /// Defaults to `1.0 / 64.0` seconds.
+    pub repaint_poll_interval: Duration,
+}
+
+impl EguiWindowSettings {
+    #[inline]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The window title.
+    #[inline]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// The size of the window, either in physical or logical coordinates.
+    #[inline]
+    pub fn with_size(mut self, size: impl Into<Size>) -> Self {
+        self.size = size.into();
+        self
+    }
+
+    /// Sets whether the window can be resized.
+    ///
+    /// Defaults to `true`.
+    #[inline]
+    pub fn with_resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+
+    /// The minimum window size. Set to `None` for no minimum size.
+    ///
+    /// Defaults to `None`.
+    #[inline]
+    pub fn with_min_size<S: Into<Size>>(mut self, min_size: Option<S>) -> Self {
+        self.min_size = min_size.map(|s| s.into());
+        self
+    }
+
+    /// The maximum window size. Set to `None` for no maximum size.
+    ///
+    /// Defaults to `None`.
+    #[inline]
+    pub fn with_max_size<S: Into<Size>>(mut self, max_size: Option<S>) -> Self {
+        self.max_size = max_size.map(|s| s.into());
+        self
+    }
+
+    /// The amount of zoom (scaling) to apply. This is applied on top of the
+    /// system's native scaling factor.
+    ///
+    /// This is ignored if [`size`](EguiWindowSettings::size) is in physical units.
+    ///
+    /// The zoom factor can also be changed later with
+    /// [`Context::set_zoom_factor()`](egui::Context::set_zoom_factor).
+    #[inline]
+    pub fn with_zoom_factor(mut self, zoom_factor: f32) -> Self {
+        self.zoom_factor = zoom_factor;
+        self
+    }
+
+    /// If the window is to be embedded in a parent window, the handle to that window.
+    ///
+    /// If `None`, the window will be standalone.
+    #[inline]
+    pub fn with_parent<'a, P: HasWindowHandle + 'a>(
+        mut self,
+        parent: impl Into<Option<&'a P>>,
     ) -> Self {
-        Self {
-            bg_color,
-            //renderer,
-            //repaint_requested,
-            close_requested,
-            physical_size,
-        }
+        self.parent = parent.into().map(ParentWindowHandle::from_window);
+        self
     }
 
-    /// Set the background color.
-    pub fn bg_color(&mut self, bg_color: Rgba) {
-        *self.bg_color = bg_color;
+    /// Sets [`wait_for_parent`](Self::wait_for_parent) to the given value.
+    pub fn with_wait_for_parent(mut self, wait_for_parent: bool) -> Self {
+        self.wait_for_parent = wait_for_parent;
+        self
     }
 
-    /// Set size of the window.
-    pub fn resize(&mut self, physical_size: PhySize) {
-        *self.physical_size = physical_size;
+    /// Sets [`wait_for_parent`](Self::wait_for_parent) to `true`.
+    #[inline]
+    pub fn wait_for_parent(mut self) -> Self {
+        self.wait_for_parent = true;
+        self
     }
 
-    /// Close the window.
-    pub fn close_window(&mut self) {
-        *self.close_requested = true;
+    /// Sets [`fallback_scale_factor`](Self::fallback_scale_factor) to the given value.
+    #[inline]
+    pub fn with_fallback_scale_factor(mut self, scale_factor: impl Into<Option<f64>>) -> Self {
+        self.fallback_scale_factor = scale_factor.into();
+        self
+    }
+
+    /// The graphics configuration
+    #[inline]
+    pub fn with_graphics_config(mut self, config: GraphicsConfig) -> Self {
+        self.graphics = config;
+        self
+    }
+
+    /// A clone of the realtime-safe handle to request a update & repaint for an egui app.
+    ///
+    /// This can be used, for example, to notify the GUI that the value of a decibel
+    /// meter has changed.
+    #[inline]
+    pub fn with_repaint_notifier(mut self, repaint_notifier: RepaintNotifier) -> Self {
+        self.repaint_notifier = Some(repaint_notifier);
+        self
+    }
+
+    /// The rate at which the [`repaint_notifier`](EguiWindowSettings::repaint_notifier) will be
+    /// polled in seconds.
+    ///
+    /// Defaults to `1.0 / 64.0` seconds.
+    #[inline]
+    pub fn with_repaint_poll_interval(mut self, interval: Duration) -> Self {
+        self.repaint_poll_interval = interval;
+        self
     }
 }
 
-struct OpenSettings {
-    scale_policy: WindowScalePolicy,
-    logical_width: f64,
-    logical_height: f64,
-    title: String,
-}
-
-impl OpenSettings {
-    fn new(settings: &WindowOpenOptions) -> Self {
-        // WindowScalePolicy does not implement copy/clone.
-        let scale_policy = match &settings.scale {
-            WindowScalePolicy::SystemScaleFactor => WindowScalePolicy::SystemScaleFactor,
-            WindowScalePolicy::ScaleFactor(scale) => WindowScalePolicy::ScaleFactor(*scale),
-        };
-
+impl Default for EguiWindowSettings {
+    fn default() -> Self {
         Self {
-            scale_policy,
-            logical_width: settings.size.width,
-            logical_height: settings.size.height,
-            title: settings.title.clone(),
+            title: String::new(),
+            size: Size::Logical(LogicalSize {
+                width: 300.0,
+                height: 200.0,
+            }),
+            min_size: None,
+            max_size: None,
+            resizable: true,
+            zoom_factor: 1.0,
+            graphics: GraphicsConfig::default(),
+            parent: None,
+            wait_for_parent: false,
+            fallback_scale_factor: None,
+            repaint_notifier: None,
+            repaint_poll_interval: Duration::from_secs_f64(1.0 / 64.0),
         }
     }
+}
+
+/// Represents the surroundings of your app.
+pub struct Frame {
+    renderer: Renderer,
+    window: WindowContext,
+    clear_color: Rgba,
+    key_capture: KeyCapture,
+}
+
+impl Frame {
+    fn new(renderer: Renderer, window: WindowContext) -> Self {
+        Self {
+            renderer,
+            window,
+            clear_color: Rgba::BLACK,
+            key_capture: Default::default(),
+        }
+    }
+
+    /// Set the clear color of the renderer.
+    pub fn set_clear_color(&mut self, clear_color: Rgba) {
+        self.clear_color = clear_color;
+    }
+
+    /// Set how to handle capturing key events from the host.
+    pub fn set_key_capture(&mut self, key_capture: KeyCapture) {
+        self.key_capture = key_capture;
+    }
+
+    /// Access the internal baseview window.
+    pub fn baseview_window(&self) -> &WindowContext {
+        &self.window
+    }
+
+    /// A reference to the underlying
+    /// [glow](https://docs.rs/glow/0.17.0/x86_64-unknown-linux-gnu/glow/index.html)
+    /// (OpenGL) context.
+    ///
+    /// This can be used, for instance, to:
+    ///
+    /// * Render things to offscreen buffers.
+    /// * Read the pixel buffer from the previous frame (glow::Context::read_pixels).
+    /// * Render things behind the egui windows.
+    ///
+    /// Note that all egui painting is deferred to after the call to App::ui
+    /// (egui only collects egui::Shapes and then egui-baseview paints them all in
+    /// one go later on).
+    #[cfg(feature = "opengl")]
+    pub fn gl(&self) -> &std::sync::Arc<egui_glow::glow::Context> {
+        &self.renderer.glow_context
+    }
+}
+
+/// Describes how to handle capturing key events from the host.
+#[derive(Default, Debug, Clone, PartialEq)]
+pub enum KeyCapture {
+    #[default]
+    /// All keys will be captured from the host.
+    CaptureAll,
+    /// No keys will be captured from the host.
+    IgnoreAll,
+    /// Only the given keys will be captured from the host.
+    CaptureKeys(Vec<keyboard_types::Key>),
+    /// All keys except the given ones will be captured from the host.
+    IgnoreKeys(Vec<keyboard_types::Key>),
+}
+
+struct EguiWindowInner<A: App> {
+    user_app: A,
+    egui_ctx: egui::Context,
+    clipboard_ctx: Option<copypasta::ClipboardContext>,
+    frame: Frame,
+}
+
+/// What came while the app was busy.
+enum Waiting {
+    Event(Event),
+    Resized(WindowSize),
 }
 
 /// Handles an egui-baseview application
-pub struct EguiWindow<State, U>
-where
-    State: 'static + Send,
-    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
-    U: 'static + Send,
-{
-    user_state: Option<State>,
-    user_update: U,
-
-    egui_ctx: egui::Context,
+pub struct EguiWindow<A: App> {
+    inner: RefCell<EguiWindowInner<A>>,
+    egui_input: RefCell<egui::RawInput>,
     viewport_id: egui::ViewportId,
     start_time: Instant,
-    egui_input: egui::RawInput,
-    /// The pointer in the window's logical points, before egui's zoom: the zoom may change before
-    /// the next event is made from it. Kept when the pointer leaves, so that a button released
-    /// outside is still reported.
-    pointer_pos: Option<Pos2>,
-    modifiers: egui::Modifiers,
-    current_cursor_icon: baseview::MouseCursor,
+    system_scale_factor: Cell<f64>,
+    zoom_factor: Cell<f32>,
+    pointer_logical_pos: Cell<Option<egui::Pos2>>,
+    current_cursor_icon: Cell<baseview::MouseCursor>,
+    repaint_notifier: Option<RepaintNotifier>,
+    modifiers: Cell<egui::Modifiers>,
+    poll_repaint_timer_handle: baseview::TimerHandle,
+    poll_interval: Duration,
+    next_frame: NextFrame,
+    reentry: Reentry<Waiting>,
 
-    renderer: Renderer,
+    // Re-use the allocations from the previous output.
+    full_output: RefCell<FullOutput>,
 
-    clipboard_ctx: Option<copypasta::ClipboardContext>,
-
-    physical_size: PhySize,
-    scale_policy: WindowScalePolicy,
-    pixels_per_point: f32,
-    points_per_pixel: f32,
-    bg_color: Rgba,
-    close_requested: bool,
-    repaint_after: Option<Instant>,
-    /// Whether a text field had keyboard focus at the end of the last pass. Keys reach egui
-    /// only then; otherwise they go back to the host (REAPER's Spacebar and transport keys).
-    text_active: bool,
+    pub window: WindowContext,
 }
 
-impl<State, U> EguiWindow<State, U>
-where
-    State: 'static + Send,
-    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
-    U: 'static + Send,
-{
-    fn new<B>(
-        window: &mut baseview::Window<'_>,
-        open_settings: OpenSettings,
+impl<A: App> EguiWindow<A> {
+    fn new(
+        window: WindowContext,
+        title: String,
         graphics_config: GraphicsConfig,
-        mut build: B,
-        update: U,
-        mut state: State,
-    ) -> EguiWindow<State, U>
-    where
-        B: FnMut(&egui::Context, &mut Queue, &mut State),
-        B: 'static + Send,
-    {
-        let renderer = Renderer::new(window, graphics_config).unwrap_or_else(|err| {
-            // TODO: better error log and not panicking, but that's gonna require baseview changes
-            log::error!("oops! the gpu backend couldn't initialize! \n {err}");
-            panic!("gpu backend failed to initialize: \n {err}")
-        });
+        mut user_app: A,
+        zoom_factor: f32,
+        repaint_notifier: Option<RepaintNotifier>,
+        repaint_poll_interval: Duration,
+    ) -> Result<EguiWindow<A>, HandlerError> {
+        let renderer = Renderer::new(window.clone(), graphics_config)?;
         let egui_ctx = egui::Context::default();
 
-        // Assume scale for now until there is an event with a new one.
-        let pixels_per_point = match open_settings.scale_policy {
-            WindowScalePolicy::ScaleFactor(scale) => scale,
-            WindowScalePolicy::SystemScaleFactor => 1.0,
-        } as f32;
-        let points_per_pixel = pixels_per_point.recip();
+        egui_ctx.set_zoom_factor(zoom_factor);
+
+        let next_frame = NextFrame::default();
+        {
+            let next_frame = next_frame.clone();
+            egui_ctx.set_request_repaint_callback(move |request_repaint_info| {
+                next_frame.ask(Instant::now(), request_repaint_info.delay);
+            });
+        }
+
+        let size = window.size();
+
+        let system_scale_factor = size.scale_factor;
+        let total_scale_factor = system_scale_factor * zoom_factor as f64;
+
+        let logical_size: LogicalSize<f64> = size.physical.to_logical(total_scale_factor);
 
         let screen_rect = Rect::from_min_size(
             Pos2::new(0f32, 0f32),
-            vec2(
-                open_settings.logical_width as f32,
-                open_settings.logical_height as f32,
-            ),
+            vec2(logical_size.width as f32, logical_size.height as f32),
         );
 
         let viewport_info = egui::ViewportInfo {
             parent: None,
-            title: Some(open_settings.title),
-            native_pixels_per_point: Some(pixels_per_point),
+            title: Some(title),
+            native_pixels_per_point: Some(system_scale_factor as f32),
             focused: Some(true),
             inner_rect: Some(screen_rect),
             ..Default::default()
@@ -166,361 +425,391 @@ where
         };
         let _ = egui_input.viewports.insert(viewport_id, viewport_info);
 
-        let mut physical_size = PhySize {
-            width: (open_settings.logical_width * pixels_per_point as f64).round() as u32,
-            height: (open_settings.logical_height * pixels_per_point as f64).round() as u32,
-        };
+        let mut frame = Frame::new(renderer, window.clone());
 
-        let mut bg_color = Rgba::BLACK;
-        let mut close_requested = false;
-        let mut queue = Queue::new(&mut bg_color, &mut close_requested, &mut physical_size);
-        (build)(&egui_ctx, &mut queue, &mut state);
+        user_app.build(egui_ctx.clone(), &mut frame)?;
 
         let clipboard_ctx = match copypasta::ClipboardContext::new() {
             Ok(clipboard_ctx) => Some(clipboard_ctx),
             Err(e) => {
-                log::error!("Failed to initialize clipboard: {}", e);
+                #[cfg(any(feature = "tracing", feature = "log"))]
+                error!("Failed to initialize clipboard: {}", e);
+
+                #[cfg(not(any(feature = "tracing", feature = "log")))]
+                let _ = e;
+
                 None
             }
         };
 
+        let poll_repaint_timer_handle = window.create_timer(repaint_poll_interval)?;
+
         let start_time = Instant::now();
 
-        Self {
-            user_state: Some(state),
-            user_update: update,
-
-            egui_ctx,
+        Ok(Self {
+            inner: RefCell::new(EguiWindowInner {
+                user_app,
+                egui_ctx,
+                clipboard_ctx,
+                frame,
+            }),
             viewport_id,
             start_time,
-            egui_input,
-            pointer_pos: None,
-            modifiers: egui::Modifiers::default(),
-            current_cursor_icon: baseview::MouseCursor::Default,
-
-            renderer,
-
-            clipboard_ctx,
-
-            physical_size,
-            pixels_per_point,
-            points_per_pixel,
-            scale_policy: open_settings.scale_policy,
-            bg_color,
-            close_requested,
-            repaint_after: Some(start_time),
-            text_active: false,
-        }
+            egui_input: egui_input.into(),
+            pointer_logical_pos: None.into(),
+            current_cursor_icon: baseview::MouseCursor::Default.into(),
+            system_scale_factor: system_scale_factor.into(),
+            zoom_factor: zoom_factor.into(),
+            window,
+            repaint_notifier,
+            modifiers: Cell::new(egui::Modifiers::default()),
+            full_output: RefCell::new(FullOutput::default()),
+            poll_repaint_timer_handle,
+            poll_interval: repaint_poll_interval,
+            next_frame,
+            reentry: Reentry::new(),
+        })
     }
 
-    /// Open a new child window.
-    ///
-    /// * `parent` - The parent window.
-    /// * `settings` - The settings of the window.
-    /// * `state` - The initial state of your application.
-    /// * `build` - Called once before the first frame. Allows you to do setup code and to
-    /// call `ctx.set_fonts()`. Optional.
-    /// * `update` - Called before each frame. Here you should update the state of your
-    /// application and build the UI.
-    pub fn open_parented<P, B>(
-        parent: &P,
-        #[allow(unused_mut)] mut settings: WindowOpenOptions,
-        graphics_config: GraphicsConfig,
-        state: State,
-        build: B,
-        update: U,
-    ) -> WindowHandle
-    where
-        P: HasRawWindowHandle,
-        B: FnMut(&egui::Context, &mut Queue, &mut State),
-        B: 'static + Send,
-    {
-        #[cfg(feature = "opengl")]
-        if settings.gl_config.is_none() {
-            settings.gl_config = Some(Default::default());
-        }
-
-        let open_settings = OpenSettings::new(&settings);
-
-        Window::open_parented(
-            parent,
-            settings,
-            move |window: &mut baseview::Window<'_>| -> EguiWindow<State, U> {
-                EguiWindow::new(window, open_settings, graphics_config, build, update, state)
-            },
-        )
-    }
-
-    /// Open a new window that blocks the current thread until the window is destroyed.
+    /// Open a new window.
     ///
     /// * `settings` - The settings of the window.
-    /// * `state` - The initial state of your application.
-    /// * `build` - Called once before the first frame. Allows you to do setup code and to
-    /// call `ctx.set_fonts()`. Optional.
-    /// * `update` - Called before each frame. Here you should update the state of your
-    /// application and build the UI.
-    pub fn open_blocking<B>(
-        #[allow(unused_mut)] mut settings: WindowOpenOptions,
-        graphics_config: GraphicsConfig,
-        state: State,
-        build: B,
-        update: U,
-    ) where
-        B: FnMut(&egui::Context, &mut Queue, &mut State),
-        B: 'static + Send,
-    {
-        #[cfg(feature = "opengl")]
-        if settings.gl_config.is_none() {
-            settings.gl_config = Some(Default::default());
-        }
-
-        let open_settings = OpenSettings::new(&settings);
-
-        Window::open_blocking(
-            settings,
-            move |window: &mut baseview::Window<'_>| -> EguiWindow<State, U> {
-                EguiWindow::new(window, open_settings, graphics_config, build, update, state)
-            },
-        )
+    /// * `app` - The application to run.
+    pub fn create(settings: EguiWindowSettings, app: A) -> Result<Window, baseview::Error> {
+        Self::create_with_host(settings, app, None)
     }
 
-    /// egui's zoom factor: the UI's scale over the display's own.
-    fn zoom(&self) -> f32 {
-        self.egui_ctx.zoom_factor()
-    }
-
-    /// The pointer in egui points at the current zoom.
-    fn pointer_in_points(&self) -> Option<Pos2> {
-        self.pointer_pos.map(|pos| pos / self.zoom())
-    }
-
-    /// Update the pressed key modifiers when a mouse event has sent a new set of modifiers.
-    fn update_modifiers(&mut self, modifiers: &Modifiers) {
-        let mut m = self.modifiers;
-        m.alt = modifiers.contains(Modifiers::ALT);
-        m.shift = modifiers.contains(Modifiers::SHIFT);
-        m.ctrl = modifiers.contains(Modifiers::CONTROL);
-        // Command is Cmd (Meta) on macOS and Ctrl elsewhere.
-        if cfg!(target_os = "macos") {
-            m.mac_cmd = modifiers.contains(Modifiers::META);
-            m.command = m.mac_cmd;
-        } else {
-            m.mac_cmd = false;
-            m.command = m.ctrl;
-        }
-        self.set_modifiers(m);
-    }
-
-    /// egui keeps the modifier state itself, and learns of a change from an event.
-    fn set_modifiers(&mut self, modifiers: egui::Modifiers) {
-        if self.modifiers != modifiers {
-            self.modifiers = modifiers;
-            self.egui_input
-                .events
-                .push(egui::Event::ModifiersChanged(modifiers));
-        }
-    }
-}
-
-impl<State, U> WindowHandler for EguiWindow<State, U>
-where
-    State: 'static + Send,
-    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
-    U: 'static + Send,
-{
-    fn on_frame(&mut self, window: &mut Window) {
-        let Some(state) = &mut self.user_state else {
-            return;
+    /// Open a new window.
+    ///
+    /// * `settings` - The settings of the window.
+    /// * `app` - The application to run.
+    /// * `host` - The baseview ['Host'](baseview::host::Host) callbacks.
+    pub fn create_with_host(
+        settings: EguiWindowSettings,
+        app: A,
+        host: Option<baseview::host::Host>,
+    ) -> Result<Window, baseview::Error> {
+        let size = match settings.size {
+            Size::Logical(size) => Size::Logical(LogicalSize {
+                width: size.width as f64 * settings.zoom_factor as f64,
+                height: size.height as f64 * settings.zoom_factor as f64,
+            }),
+            Size::Physical(size) => Size::Physical(size),
         };
 
-        self.egui_input.time = Some(self.start_time.elapsed().as_secs_f64());
-        // In zoomed points: egui lays out at native pixels per point times its zoom factor.
-        self.egui_input.screen_rect = Some(calculate_screen_rect(
-            self.physical_size,
-            self.points_per_pixel / self.egui_ctx.zoom_factor(),
-        ));
+        let mut options = WindowSettings::new()
+            .with_title(settings.title.clone())
+            .with_size(size)
+            .with_min_size::<Size>(settings.min_size)
+            .with_max_size::<Size>(settings.max_size)
+            .with_resizable(settings.resizable)
+            .with_wait_for_parent(settings.wait_for_parent)
+            .with_fallback_scale_factor(settings.fallback_scale_factor);
 
-        //let mut repaint_requested = false;
-        let mut queue = Queue::new(
-            &mut self.bg_color,
-            &mut self.close_requested,
-            &mut self.physical_size,
-        );
+        options.parent = settings.parent;
 
-        // egui repeats the pass within the frame if the update asks it to (`request_discard`).
-        let user_update = &mut self.user_update;
-        let mut full_output = self.egui_ctx.run_ui(self.egui_input.take(), |ui| {
-            user_update(ui, &mut queue, state);
-        });
+        #[cfg(feature = "opengl")]
+        let options = { options.with_gl_config(Some(settings.graphics.gl_config.clone())) };
 
-        if self.close_requested {
-            window.close();
+        Window::create_with_host(
+            options,
+            move |window| {
+                EguiWindow::new(
+                    window,
+                    settings.title,
+                    settings.graphics,
+                    app,
+                    settings.zoom_factor,
+                    settings.repaint_notifier,
+                    settings.repaint_poll_interval,
+                )
+            },
+            host,
+        )
+    }
+
+    fn poll_repaint_timer(&self) {
+        let notified = self
+            .repaint_notifier
+            .as_ref()
+            .is_some_and(RepaintNotifier::repaint_requested);
+        // To the nearest tick of the timer.
+        if notified
+            || self
+                .next_frame
+                .is_due(Instant::now(), self.poll_interval / 2)
+        {
+            self.window.request_redraw();
         }
+    }
 
-        // A text field that just took focus needs the keyboard. Hosts such as REAPER keep the
-        // first responder on macOS, so take it back for this view.
-        let text_active = self.egui_ctx.egui_wants_keyboard_input();
-        if text_active && !self.text_active {
-            window.focus();
+    fn deliver(&self, waiting: Waiting) {
+        match waiting {
+            Waiting::Event(event) => {
+                self.event_now(event);
+            }
+            Waiting::Resized(size) => self.resized_now(size),
         }
-        self.text_active = text_active;
+    }
+
+    fn draw_now(&self) -> Result<(), HandlerError> {
+        self.next_frame.begin();
+
+        let (egui_input, logical_size) = {
+            let mut egui_input = self.egui_input.borrow_mut();
+            egui_input.time = Some(self.start_time.elapsed().as_secs_f64());
+
+            let zoom_factor = self.zoom_factor.get();
+
+            let size = self.window.size();
+            let logical_size: LogicalSize<f32> = size
+                .physical
+                .to_logical(size.scale_factor * zoom_factor as f64);
+
+            let screen_rect = Rect::from_min_size(
+                Pos2::new(0f32, 0f32),
+                vec2(logical_size.width, logical_size.height),
+            );
+
+            egui_input.screen_rect = Some(screen_rect);
+            (egui_input.take(), logical_size)
+        };
+
+        // Re-use the allocations from the previous output.
+        let mut full_output = self.full_output.borrow_mut();
+
+        *full_output = {
+            let mut inner = self.inner.borrow_mut();
+            let EguiWindowInner {
+                user_app,
+                egui_ctx,
+                clipboard_ctx: _,
+                frame,
+            } = &mut *inner;
+
+            egui_ctx.run_ui(egui_input, |ui| user_app.ui(ui, frame))
+        };
 
         let Some(viewport_output) = full_output.viewport_output.get(&self.viewport_id) else {
             // The main window was closed by egui.
-            full_output.textures_delta.clear();
-            window.close();
-            return;
+            self.window.request_close();
+            return Ok(());
         };
 
-        let mut inner_size = None;
+        let mut new_size = None;
+        let new_zoom = { self.inner.borrow().egui_ctx.zoom_factor() };
+
+        if self.zoom_factor.get() != new_zoom {
+            self.zoom_factor.set(new_zoom);
+
+            let mut inner = self.inner.borrow_mut();
+
+            inner.egui_ctx.set_zoom_factor(new_zoom);
+            inner.user_app.zoom_factor_changed(new_zoom);
+
+            new_size = Some(Size::Logical(LogicalSize::new(
+                (logical_size.width * new_zoom) as f64,
+                (logical_size.height * new_zoom) as f64,
+            )));
+        }
+
         for command in viewport_output.commands.iter() {
             match command {
                 ViewportCommand::Close => {
-                    window.close();
+                    self.window.request_close();
                 }
-                ViewportCommand::InnerSize(size) => inner_size = Some(*size),
+                ViewportCommand::InnerSize(size) => {
+                    new_size = Some(Size::Logical(LogicalSize::new(
+                        (size.x * new_zoom) as f64,
+                        (size.y * new_zoom) as f64,
+                    )));
+                }
+                ViewportCommand::Focus => {
+                    self.window.focus()?;
+                }
                 _ => {}
             }
         }
-        // As egui counts them, the size is in zoomed points, and the window takes logical ones.
-        // Only the last request of the frame counts: an earlier pass may have asked at the old zoom.
-        if let Some(size) = inner_size {
-            let size = size * self.egui_ctx.zoom_factor();
-            window.resize(baseview::Size {
-                width: size.x.round().max(1.0) as f64,
-                height: size.y.round().max(1.0) as f64,
-            });
+
+        // A new zoom asks for the size that the window has, but rounded to points.
+        let has = self.window.size();
+        let new_size = new_size.filter(|size| {
+            let size = size.to_logical::<f64>(has.scale_factor);
+            (size.width - has.logical.width as f64).abs() >= 1.0
+                || (size.height - has.logical.height as f64).abs() >= 1.0
+        });
+
+        if let Some(new_size) = new_size {
+            if let Err(e) = self.window.resize(new_size) {
+                error!("Failed to resize window: {}", e);
+            }
         }
 
-        let now = Instant::now();
-        let due = if let Some(t) = self.repaint_after {
-            now >= t || viewport_output.repaint_delay.is_zero()
-        } else {
-            viewport_output.repaint_delay.is_zero()
-        };
-        // Texture changes are handed out once. A frame that has some is painted even if nothing
-        // asked for a repaint, or they would be lost (and egui panics on that in debug builds).
-        let do_repaint_now = due || !full_output.textures_delta.is_empty();
+        {
+            let mut inner = self.inner.borrow_mut();
+            let EguiWindowInner {
+                user_app: _,
+                egui_ctx,
+                clipboard_ctx,
+                frame,
+            } = &mut *inner;
 
-        self.repaint_after = next_repaint(
-            self.repaint_after,
-            do_repaint_now,
-            now,
-            viewport_output.repaint_delay,
-        );
-
-        if do_repaint_now {
-            self.renderer.render(
-                #[cfg(feature = "opengl")]
-                window,
-                self.bg_color,
-                self.physical_size,
-                full_output.pixels_per_point,
-                &mut self.egui_ctx,
+            let size = self.window.size();
+            frame.renderer.render(
+                &self.window,
+                frame.clear_color,
+                size.physical,
+                size.scale_factor as f32 * egui_ctx.zoom_factor(),
+                egui_ctx,
                 &mut full_output,
             );
-        }
 
-        for command in full_output.platform_output.commands {
-            match command {
-                egui::OutputCommand::CopyText(text) => {
-                    if let Some(clipboard_ctx) = &mut self.clipboard_ctx {
-                        if let Err(err) = clipboard_ctx.set_contents(text) {
-                            log::error!("Copy/Cut error: {}", err);
+            for command in full_output.platform_output.commands.drain(..) {
+                match command {
+                    egui::OutputCommand::CopyText(text) => {
+                        if let Some(clipboard_ctx) = clipboard_ctx.as_mut()
+                            && let Err(err) = clipboard_ctx.set_contents(text)
+                        {
+                            #[cfg(any(feature = "tracing", feature = "log"))]
+                            error!("Copy/Cut error: {}", err);
+
+                            #[cfg(not(any(feature = "tracing", feature = "log")))]
+                            let _ = err;
                         }
                     }
-                }
-                egui::OutputCommand::CopyImage(_) => {
-                    log::warn!("Copying images is not supported in egui_baseview.");
-                }
-                // Only for platforms with a primary selection to fill.
-                egui::OutputCommand::TextSelectionSettled(_) => {}
-                egui::OutputCommand::OpenUrl(open_url) => {
-                    if let Err(err) = open::that_detached(&open_url.url) {
-                        log::error!("Open error: {}", err);
+                    egui::OutputCommand::CopyImage(_) => {
+                        #[cfg(any(feature = "tracing", feature = "log"))]
+                        warn!("Copying images is not supported in egui_baseview.");
                     }
+                    egui::OutputCommand::OpenUrl(open_url) => {
+                        if let Err(err) = open::that_detached(&open_url.url) {
+                            #[cfg(any(feature = "tracing", feature = "log"))]
+                            error!("Open error: {}", err);
+
+                            #[cfg(not(any(feature = "tracing", feature = "log")))]
+                            let _ = err;
+                        }
+                    }
+                    // TODO?
+                    egui::OutputCommand::TextSelectionSettled(_) => {}
                 }
             }
         }
 
         let cursor_icon =
             crate::translate::translate_cursor_icon(full_output.platform_output.cursor_icon);
-        if self.current_cursor_icon != cursor_icon {
-            self.current_cursor_icon = cursor_icon;
+        if self.current_cursor_icon.get() != cursor_icon {
+            self.current_cursor_icon.set(cursor_icon);
 
-            // TODO: Set mouse cursor for MacOS once baseview supports it.
-            #[cfg(not(target_os = "macos"))]
-            window.set_mouse_cursor(cursor_icon);
+            self.window.set_mouse_cursor(cursor_icon)?;
         }
 
-        // A temporary workaround for keyboard input not working sometimes in Windows.
-        // See https://github.com/BillyDM/egui-baseview/issues/20
-        #[cfg(feature = "windows_keyboard_workaround")]
+        // A temporary workaround for keyboard input not working sometimes.
+        // See https://codeberg.org/RustAudio/egui-baseview/issues/20
+        #[cfg(feature = "keyboard_focus_workaround")]
         {
-            #[cfg(target_os = "windows")]
+            if !full_output.platform_output.events.is_empty()
+                || full_output.platform_output.ime.is_some()
             {
-                if !full_output.platform_output.events.is_empty()
-                    || full_output.platform_output.ime.is_some()
-                {
-                    window.focus();
-                }
+                self.window.focus();
             }
         }
+
+        // At once, without waiting for the timer.
+        if self.next_frame.is_due(Instant::now(), Duration::ZERO) {
+            self.window.request_redraw();
+        }
+
+        Ok(())
     }
 
-    fn on_event(&mut self, window: &mut Window, event: Event) -> EventStatus {
-        #[cfg(not(target_os = "macos"))]
-        let _ = window;
+    fn resized_now(&self, new_size: WindowSize) {
+        let zoom_factor = self.inner.borrow().egui_ctx.zoom_factor();
+
+        let total_scale_factor = new_size.scale_factor * zoom_factor as f64;
+        let logical_size: LogicalSize<f64> = new_size.physical.to_logical(total_scale_factor);
+
+        let screen_rect = Rect::from_min_size(
+            Pos2::new(0f32, 0f32),
+            vec2(logical_size.width as f32, logical_size.height as f32),
+        );
+
+        let mut egui_input = self.egui_input.borrow_mut();
+
+        egui_input.screen_rect = Some(screen_rect);
+
+        let viewport_info = egui_input.viewports.get_mut(&self.viewport_id).unwrap();
+        viewport_info.native_pixels_per_point = Some(new_size.scale_factor as f32);
+        viewport_info.inner_rect = Some(screen_rect);
+
+        self.system_scale_factor.set(new_size.scale_factor);
+
+        let mut inner = self.inner.borrow_mut();
+
+        inner.user_app.resized(WindowSize {
+            physical: new_size.physical,
+            logical: logical_size,
+            scale_factor: total_scale_factor,
+        });
+    }
+
+    fn event_now(&self, event: Event) -> EventStatus {
+        let mut return_status = EventStatus::Captured;
+
+        let mut egui_input = self.egui_input.borrow_mut();
+
+        let mut do_repaint = true;
+
         match &event {
             baseview::Event::Mouse(event) => match event {
                 baseview::MouseEvent::CursorMoved {
                     position,
                     modifiers,
                 } => {
-                    self.update_modifiers(modifiers);
+                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
 
-                    self.pointer_pos = Some(pos2(position.x as f32, position.y as f32));
-                    let pos = pos2(position.x as f32, position.y as f32) / self.zoom();
-                    self.egui_input.events.push(egui::Event::PointerMoved(pos));
+                    let logical_pos: LogicalPosition<f32> = position.to_logical(
+                        self.system_scale_factor.get()
+                            * self.inner.borrow().egui_ctx.zoom_factor() as f64,
+                    );
+                    let pos = pos2(logical_pos.x, logical_pos.y);
+
+                    self.pointer_logical_pos.set(Some(pos));
+                    egui_input.events.push(egui::Event::PointerMoved(pos));
                 }
                 baseview::MouseEvent::ButtonPressed { button, modifiers } => {
-                    self.update_modifiers(modifiers);
+                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
 
-                    // A click in the editor takes the keyboard back from the host on macOS, so
-                    // a double-click that opens a text field can be typed into at once.
-                    #[cfg(target_os = "macos")]
-                    window.focus();
-
-                    if let Some(pos) = self.pointer_in_points() {
-                        if let Some(button) = crate::translate::translate_mouse_button(*button) {
-                            self.egui_input.events.push(egui::Event::PointerButton {
-                                pos,
-                                button,
-                                pressed: true,
-                                modifiers: self.modifiers,
-                            });
-                        }
+                    if let Some(pos) = self.pointer_logical_pos.get()
+                        && let Some(button) = crate::translate::translate_mouse_button(*button)
+                    {
+                        egui_input.events.push(egui::Event::PointerButton {
+                            pos,
+                            button,
+                            pressed: true,
+                            modifiers: self.modifiers.get(),
+                        });
                     }
                 }
                 baseview::MouseEvent::ButtonReleased { button, modifiers } => {
-                    self.update_modifiers(modifiers);
+                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
 
-                    if let Some(pos) = self.pointer_in_points() {
-                        if let Some(button) = crate::translate::translate_mouse_button(*button) {
-                            self.egui_input.events.push(egui::Event::PointerButton {
-                                pos,
-                                button,
-                                pressed: false,
-                                modifiers: self.modifiers,
-                            });
-                        }
+                    if let Some(pos) = self.pointer_logical_pos.get()
+                        && let Some(button) = crate::translate::translate_mouse_button(*button)
+                    {
+                        egui_input.events.push(egui::Event::PointerButton {
+                            pos,
+                            button,
+                            pressed: false,
+                            modifiers: self.modifiers.get(),
+                        });
                     }
                 }
                 baseview::MouseEvent::WheelScrolled {
                     delta: scroll_delta,
                     modifiers,
                 } => {
-                    self.update_modifiers(modifiers);
+                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
 
                     #[allow(unused_mut)]
                     let (unit, mut delta) = match scroll_delta {
@@ -530,7 +819,7 @@ where
 
                         baseview::ScrollDelta::Pixels { x, y } => (
                             egui::MouseWheelUnit::Point,
-                            egui::vec2(*x, *y) * self.points_per_pixel / self.zoom(),
+                            egui::vec2(*x, *y) * self.window.scale_factor() as f32,
                         ),
                     };
 
@@ -542,60 +831,34 @@ where
                         delta.x *= -1.0;
                     }
 
-                    self.egui_input.events.push(egui::Event::MouseWheel {
+                    egui_input.events.push(egui::Event::MouseWheel {
                         unit,
                         delta,
-                        modifiers: self.modifiers,
+                        modifiers: self.modifiers.get(),
                         phase: egui::TouchPhase::Move,
                         source: egui::MouseWheelSource::Unknown,
                     });
                 }
                 baseview::MouseEvent::CursorLeft => {
-                    // `zerosize_ui::window` holds this back while a button is down.
-                    self.egui_input.events.push(egui::Event::PointerGone);
+                    // The position stays, so that a button released outside is still reported.
+                    egui_input.events.push(egui::Event::PointerGone);
                 }
-                _ => {}
+                _ => do_repaint = false,
             },
             baseview::Event::Keyboard(event) => {
-                use keyboard_types::Code;
+                update_modifiers(&self.modifiers, &event.modifiers, &mut egui_input);
 
                 let pressed = event.state == keyboard_types::KeyState::Down;
 
-                // The event's own modifier state, then the modifier key itself: some hosts
-                // report a modifier's press before its flag is set.
-                self.update_modifiers(&event.modifiers);
-                let mut m = self.modifiers;
-                match event.code {
-                    Code::ShiftLeft | Code::ShiftRight => m.shift = pressed,
-                    Code::ControlLeft | Code::ControlRight => {
-                        m.ctrl = pressed;
-                        if !cfg!(target_os = "macos") {
-                            m.command = pressed;
-                        }
-                    }
-                    Code::AltLeft | Code::AltRight => m.alt = pressed,
-                    Code::MetaLeft | Code::MetaRight => {
-                        if cfg!(target_os = "macos") {
-                            m.mac_cmd = pressed;
-                            m.command = pressed;
-                        }
-                    }
-                    _ => (),
-                }
-                self.set_modifiers(m);
-
-                // With no text field to type into, the key belongs to the host.
-                if !self.text_active {
-                    return EventStatus::Ignored;
-                }
+                let modifiers = self.modifiers.get();
 
                 if let Some(key) = crate::translate::translate_virtual_key(&event.key) {
-                    self.egui_input.events.push(egui::Event::Key {
+                    egui_input.events.push(egui::Event::Key {
                         key,
                         physical_key: None,
                         pressed,
                         repeat: event.repeat,
-                        modifiers: self.modifiers,
+                        modifiers,
                     });
                 }
 
@@ -604,90 +867,184 @@ where
                     // so we detect these things manually:
                     //
                     // TODO: See if this is an issue in baseview as well.
-                    if is_cut_command(self.modifiers, event.code) {
-                        self.egui_input.events.push(egui::Event::Cut);
-                    } else if is_copy_command(self.modifiers, event.code) {
-                        self.egui_input.events.push(egui::Event::Copy);
-                    } else if is_paste_command(self.modifiers, event.code) {
-                        if let Some(clipboard_ctx) = &mut self.clipboard_ctx {
+                    if is_cut_command(modifiers, event.code) {
+                        egui_input.events.push(egui::Event::Cut);
+                    } else if is_copy_command(modifiers, event.code) {
+                        egui_input.events.push(egui::Event::Copy);
+                    } else if is_paste_command(modifiers, event.code) {
+                        if let Some(clipboard_ctx) = self.inner.borrow_mut().clipboard_ctx.as_mut()
+                        {
                             match clipboard_ctx.get_contents() {
-                                Ok(contents) => {
-                                    self.egui_input.events.push(egui::Event::Text(contents))
-                                }
+                                Ok(contents) => egui_input.events.push(egui::Event::Text(contents)),
                                 Err(err) => {
-                                    log::error!("Paste error: {}", err);
+                                    #[cfg(any(feature = "tracing", feature = "log"))]
+                                    error!("Paste error: {}", err);
+
+                                    #[cfg(not(any(feature = "tracing", feature = "log")))]
+                                    let _ = err;
                                 }
                             }
                         }
-                    } else if let keyboard_types::Key::Character(written) = &event.key {
-                        let printable = !written.chars().any(char::is_control);
-                        if printable
-                            && !self.modifiers.ctrl
-                            && !self.modifiers.command
-                        {
-                            self.egui_input
-                                .events
-                                .push(egui::Event::Text(written.clone()));
+                    } else if let keyboard_types::Key::Character(written) = &event.key
+                        && !modifiers.ctrl
+                        && !modifiers.command
+                    {
+                        egui_input.events.push(egui::Event::Text(written.clone()));
+                    }
+                }
+
+                match &self.inner.borrow().frame.key_capture {
+                    KeyCapture::CaptureAll => {}
+                    KeyCapture::IgnoreAll => return_status = EventStatus::Ignored,
+                    KeyCapture::CaptureKeys(keys) => {
+                        if !keys.contains(&event.key) {
+                            return_status = EventStatus::Ignored
+                        }
+                    }
+                    KeyCapture::IgnoreKeys(keys) => {
+                        if keys.contains(&event.key) {
+                            return_status = EventStatus::Ignored
                         }
                     }
                 }
             }
             baseview::Event::Window(event) => match event {
-                baseview::WindowEvent::Resized(window_info) => {
-                    self.pixels_per_point = match self.scale_policy {
-                        WindowScalePolicy::ScaleFactor(scale) => scale,
-                        WindowScalePolicy::SystemScaleFactor => window_info.scale(),
-                    } as f32;
-                    self.points_per_pixel = self.pixels_per_point.recip();
-
-                    self.physical_size = window_info.physical_size();
-
-                    let screen_rect = calculate_screen_rect(
-                        self.physical_size,
-                        self.points_per_pixel / self.zoom(),
-                    );
-
-                    self.egui_input.screen_rect = Some(screen_rect);
-
-                    let viewport_info = self
-                        .egui_input
-                        .viewports
-                        .get_mut(&self.viewport_id)
-                        .unwrap();
-                    viewport_info.native_pixels_per_point = Some(self.pixels_per_point);
-                    viewport_info.inner_rect = Some(screen_rect);
-
-                    // Schedule to repaint on the next frame.
-                    self.repaint_after = Some(Instant::now());
-                }
                 baseview::WindowEvent::Focused => {
-                    self.egui_input
-                        .events
-                        .push(egui::Event::WindowFocused(true));
-                    self.egui_input
+                    egui_input.events.push(egui::Event::WindowFocused(true));
+                    egui_input
                         .viewports
                         .get_mut(&self.viewport_id)
                         .unwrap()
                         .focused = Some(true);
                 }
                 baseview::WindowEvent::Unfocused => {
-                    // egui forgets the held modifiers here. Forget them too, so that one still
-                    // held on return is reported as a change.
-                    self.modifiers = egui::Modifiers::default();
-                    self.egui_input
-                        .events
-                        .push(egui::Event::WindowFocused(false));
-                    self.egui_input
+                    // egui forgets the modifier keys with the focus.
+                    self.modifiers.set(egui::Modifiers::default());
+                    egui_input.events.push(egui::Event::WindowFocused(false));
+                    egui_input
                         .viewports
                         .get_mut(&self.viewport_id)
                         .unwrap()
                         .focused = Some(false);
                 }
                 baseview::WindowEvent::WillClose => {}
+                _ => {}
             },
+            _ => do_repaint = false,
         }
 
-        EventStatus::Captured
+        if do_repaint {
+            self.window.request_redraw();
+        }
+
+        // For keyboard events, also check if egui actually wants keyboard input
+        // This allows DAW shortcuts (spacebar, etc.) to pass through when no text field is focused
+        match &event {
+            baseview::Event::Keyboard(_) => {
+                let egui_ctx = &self.inner.borrow().egui_ctx;
+                if return_status == EventStatus::Captured && !egui_ctx.egui_wants_keyboard_input() {
+                    EventStatus::Ignored
+                } else {
+                    return_status
+                }
+            }
+            baseview::Event::Mouse(_) => {
+                let egui_ctx = &self.inner.borrow().egui_ctx;
+                if egui_ctx.egui_is_using_pointer() || egui_ctx.egui_wants_pointer_input() {
+                    EventStatus::Captured
+                } else {
+                    EventStatus::Ignored
+                }
+            }
+            baseview::Event::Window(_) => EventStatus::Captured,
+            _ => EventStatus::Ignored,
+        }
+    }
+}
+
+/// Update the pressed key modifiers when a mouse event has sent a new set of modifiers.
+fn update_modifiers(
+    old_modifiers: &Cell<egui::Modifiers>,
+    new_modifiers: &Modifiers,
+    egui_input: &mut egui::RawInput,
+) {
+    let (new_mac_cmd, new_command) = if cfg!(target_os = "macos") {
+        let m = new_modifiers.meta();
+        (m, m)
+    } else {
+        (false, new_modifiers.ctrl())
+    };
+
+    let new_modifiers = egui::Modifiers {
+        alt: new_modifiers.alt(),
+        ctrl: new_modifiers.ctrl(),
+        shift: new_modifiers.shift(),
+        mac_cmd: new_mac_cmd,
+        command: new_command,
+    };
+
+    if old_modifiers.get() != new_modifiers {
+        old_modifiers.set(new_modifiers);
+        egui_input
+            .events
+            .push(egui::Event::ModifiersChanged(new_modifiers));
+    }
+}
+
+impl<A: App> WindowHandler for EguiWindow<A> {
+    fn poll(&self) {
+        self.poll_repaint_timer();
+    }
+
+    fn draw(&self) -> Result<(), HandlerError> {
+        self.reentry
+            .run(|| self.draw_now(), |waiting| self.deliver(waiting))
+            .unwrap_or_else(|| {
+                // This frame is skipped, as one is being drawn.
+                self.window.request_redraw();
+                Ok(())
+            })
+    }
+
+    fn resized(&self, new_size: WindowSize) -> Result<(), HandlerError> {
+        if self.reentry.is_busy() {
+            self.reentry.wait(Waiting::Resized(new_size));
+        } else {
+            self.reentry.run(
+                || self.resized_now(new_size),
+                |waiting| self.deliver(waiting),
+            );
+        }
+        Ok(())
+    }
+
+    fn on_event(&self, event: Event) -> EventStatus {
+        // Parent/embedded windows do not always gain keyboard focus
+        // Automatically on click. Request focus explicitly before forwarding the event.
+        //
+        // TODO: Check if this is still necessary.
+        if matches!(
+            event,
+            baseview::Event::Mouse(baseview::MouseEvent::ButtonPressed { .. })
+        ) && !self.window.has_focus()
+            && let Err(e) = self.window.focus()
+        {
+            error!("Failed to focus the window: {}", e);
+        }
+
+        if self.reentry.is_busy() {
+            self.reentry.wait(Waiting::Event(event));
+            return EventStatus::Ignored;
+        }
+        self.reentry
+            .run(|| self.event_now(event), |waiting| self.deliver(waiting))
+            .unwrap_or(EventStatus::Ignored)
+    }
+
+    fn on_timer(&self, timer: &baseview::TimerHandle) {
+        if timer == self.poll_repaint_timer_handle {
+            self.poll_repaint_timer();
+        }
     }
 }
 
@@ -710,30 +1067,4 @@ fn is_paste_command(modifiers: egui::Modifiers, keycode: keyboard_types::Code) -
         || (cfg!(target_os = "windows")
             && modifiers.shift
             && keycode == keyboard_types::Code::Insert)
-}
-
-/// Calculate screen rectangle in logical size.
-fn calculate_screen_rect(physical_size: PhySize, points_per_pixel: f32) -> Rect {
-    let logical_size = (
-        physical_size.width as f32 * points_per_pixel,
-        physical_size.height as f32 * points_per_pixel,
-    );
-    Rect::from_min_size(Pos2::new(0f32, 0f32), vec2(logical_size.0, logical_size.1))
-}
-
-/// When the next repaint is due, given the one already `pending` and the `delay` this pass asked
-/// for. Counted from the last painted pass: every frame runs a pass that asks anew, so starting
-/// over each time would keep moving the repaint out of reach, and an animation would stand still.
-pub fn next_repaint(
-    pending: Option<Instant>,
-    painted: bool,
-    now: Instant,
-    delay: Duration,
-) -> Option<Instant> {
-    let asked = now.checked_add(delay);
-    if painted {
-        asked
-    } else {
-        pending.into_iter().chain(asked).min()
-    }
 }

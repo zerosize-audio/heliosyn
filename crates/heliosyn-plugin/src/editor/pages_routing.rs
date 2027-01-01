@@ -5,8 +5,8 @@
 
 use std::sync::PoisonError;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::{KnobSize, Label, Segment, Skin, Type, metrics, paint_tracked, rule};
 
 use crate::editor::widgets::{at, deep_knob, named_stepper};
@@ -515,28 +515,23 @@ impl EditorUi {
                         }
                     });
 
-                    ui.with_layout(
-                        nih_plug_egui::egui::Layout::right_to_left(
-                            nih_plug_egui::egui::Align::Center,
-                        ),
-                        |ui| {
-                            let mut amt = i32::from(slot.amount);
-                            if deep_knob(
-                                ui,
-                                &mut amt,
-                                -128..=127,
-                                i32::from(rslot.amount),
-                                "AMT",
-                                KnobSize::Small,
-                                true,
-                                None,
-                                ("vel-amt", i),
-                            ) {
-                                slot.amount = amt.clamp(-128, 127) as i8;
-                                changed = true;
-                            }
-                        },
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let mut amt = i32::from(slot.amount);
+                        if deep_knob(
+                            ui,
+                            &mut amt,
+                            -128..=127,
+                            i32::from(rslot.amount),
+                            "AMT",
+                            KnobSize::Small,
+                            true,
+                            None,
+                            ("vel-amt", i),
+                        ) {
+                            slot.amount = amt.clamp(-128, 127) as i8;
+                            changed = true;
+                        }
+                    });
                 });
             });
         }

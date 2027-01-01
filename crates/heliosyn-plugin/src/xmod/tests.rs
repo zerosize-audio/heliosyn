@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nih_plug_egui::egui;
 use zerosize_ui::metrics;
 use zerosize_xmod::conformance::{Conformance, id_list};
 use zerosize_xmod::{Address, RouteState};

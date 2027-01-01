@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use nih_plug::prelude::{GuiContext, ParamSetter, PluginApi, PluginState};
-use nih_plug_egui::egui::{self, Pos2, Rect, ViewportId, ViewportInfo, vec2};
+use egui::{self, Pos2, Rect, ViewportId, ViewportInfo, vec2};
+use nice_plug::prelude::{GuiContextInner, ParamPtr, ParamSetter, PluginApi, PluginState};
 use zerosize_ui::metrics;
 
 use super::EditorUi;
@@ -14,25 +14,16 @@ use crate::params::HeliosynParams;
 
 struct SnapshotGuiContext;
 
-impl GuiContext for SnapshotGuiContext {
+impl GuiContextInner for SnapshotGuiContext {
     fn plugin_api(&self) -> PluginApi {
         PluginApi::Clap
     }
 
-    fn request_resize(&self) -> bool {
-        false
-    }
+    unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {}
 
-    unsafe fn raw_begin_set_parameter(&self, _param: nih_plug::prelude::ParamPtr) {}
+    unsafe fn raw_set_parameter_normalized(&self, _param: ParamPtr, _normalized: f32) {}
 
-    unsafe fn raw_set_parameter_normalized(
-        &self,
-        _param: nih_plug::prelude::ParamPtr,
-        _normalized: f32,
-    ) {
-    }
-
-    unsafe fn raw_end_set_parameter(&self, _param: nih_plug::prelude::ParamPtr) {}
+    unsafe fn raw_end_set_parameter(&self, _param: ParamPtr) {}
 
     fn get_state(&self) -> PluginState {
         PluginState {
@@ -43,6 +34,8 @@ impl GuiContext for SnapshotGuiContext {
     }
 
     fn set_state(&self, _state: PluginState) {}
+
+    fn request_restart(&self) {}
 }
 
 /// Drives [`EditorUi`] outside a DAW window so offscreen OpenGL 3.2 Core examples can capture

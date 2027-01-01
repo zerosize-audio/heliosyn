@@ -4,10 +4,8 @@
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{
-    Align2, CornerRadius, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
-};
+use egui::{Align2, CornerRadius, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::{
     Button, Capsule, Field, Label, RowEvent, Segment, Skin, TableRow, Type, metrics, rule,
     table_header,

@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use nih_plug::prelude::*;
+use nice_plug::prelude::*;
 use polysat::tanh::TanhConfig;
 use polysat::{Config, MidSide, Order, Params as Settings, Stereo};
 

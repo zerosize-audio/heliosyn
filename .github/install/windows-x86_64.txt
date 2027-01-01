@@ -13,10 +13,9 @@ website, which is not included. The README says where to get it:
 https://github.com/zerosize-audio/heliosyn#get-the-os
 
 LICENSES
-Heliosyn's source is MIT or Apache-2.0: https://github.com/zerosize-audio/heliosyn
-Both plugins contain VST3 bindings under the GPL, so as built files they are
-under the GPL 3 as a whole (GPL-3.0.txt). THIRD-PARTY.txt lists what else is
-built in.
+Heliosyn is MIT or Apache-2.0, whichever you prefer:
+https://github.com/zerosize-audio/heliosyn
+THIRD-PARTY.txt lists what else is built in, with its licenses.
 
 Heliosyn is not made, endorsed or supported by JoMoX. JoMoX and SunSyn are names
 of JoMoX El. Musikinstrumente GmbH.

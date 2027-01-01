@@ -28,8 +28,8 @@ use std::mem::size_of;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use nih_plug_egui::egui::{self, Color32, PaintCallback, Rect, Shape, Ui};
-use nih_plug_egui::egui_glow::{self, glow};
+use egui::{self, Color32, PaintCallback, Rect, Shape, Ui};
+use egui_glow::{self, glow};
 use zerosize_ui::{Backdrop, Skin};
 
 // --------------------------------------------------------------------------- constants & palette

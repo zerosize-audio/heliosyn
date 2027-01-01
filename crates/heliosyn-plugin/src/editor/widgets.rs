@@ -12,7 +12,7 @@
 
 use std::ops::RangeInclusive;
 
-use nih_plug_egui::egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
+use egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
 use zerosize_ui::{Knob, KnobSize, Label, NumberField};
 
 /// Places a child UI constrained to an exact logical canvas rectangle.

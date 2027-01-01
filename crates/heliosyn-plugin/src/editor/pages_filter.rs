@@ -4,9 +4,9 @@
 
 use std::sync::PoisonError;
 
+use egui::{Pos2, Rect, Ui, pos2, vec2};
 use heliosyn_core::morph::Scene;
-use nih_plug::prelude::{IntParam, ParamSetter};
-use nih_plug_egui::egui::{Pos2, Rect, Ui, pos2, vec2};
+use nice_plug::prelude::{IntParam, ParamSetter};
 use zerosize_ui::{Button, Capsule, DotGraph, KnobSize, Label, Segment, Type, metrics, rule};
 
 use crate::editor::EditorUi;

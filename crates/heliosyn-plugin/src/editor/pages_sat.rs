@@ -4,8 +4,8 @@
 
 use std::f64::consts::TAU;
 
-use nih_plug::prelude::{IntParam, Param, ParamSetter};
-use nih_plug_egui::egui::{Rect, Ui, pos2, vec2};
+use egui::{Rect, Ui, pos2, vec2};
+use nice_plug::prelude::{IntParam, Param, ParamSetter};
 use polysat::{Config, Curve, Params as Settings};
 use zerosize_ui::{Bar, Capsule, DotGraph, Knob, KnobSize, Label, Segment, Type, metrics, rule};
 

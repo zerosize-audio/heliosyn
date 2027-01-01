@@ -28,6 +28,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use egui::{self, ClippedPrimitive};
+use egui_glow::{self, glow, glow::HasContext as _};
 use heliosyn_core::morph::Scene;
 use heliosyn_plugin::banks::Place;
 use heliosyn_plugin::editor::snapshot::SnapshotGui;
@@ -39,9 +41,7 @@ use heliosyn_plugin::patch_model::encode_ascii_name;
 use heliosyn_plugin::saturation::{Kind, Saturation};
 use heliosyn_plugin::scale;
 use heliosyn_plugin::settings::Settings;
-use nih_plug::prelude::{BoolParam, EnumParam, IntParam, IntRange};
-use nih_plug_egui::egui::{self, ClippedPrimitive};
-use nih_plug_egui::egui_glow::{self, glow, glow::HasContext as _};
+use nice_plug::prelude::{BoolParam, EnumParam, IntParam, IntRange};
 use zerosize_ui::Skin;
 
 const NATIVE_PPP: f32 = 2.0; // Retina 2x (1600x1200 at default 800x600 window)

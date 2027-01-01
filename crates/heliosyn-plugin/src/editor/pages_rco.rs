@@ -6,8 +6,8 @@
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Rect, Ui, pos2, vec2};
+use egui::{Rect, Ui, pos2, vec2};
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::{Button, DotGraph, KnobSize, Label, Segment, Type, metrics, rule};
 
 use crate::editor::EditorUi;
@@ -60,19 +60,14 @@ impl EditorUi {
                             "35.38 KHZ DSP · 16 CHANNELS · {rom_mode}"
                         )));
                     });
-                    ui.with_layout(
-                        nih_plug_egui::egui::Layout::right_to_left(
-                            nih_plug_egui::egui::Align::Center,
-                        ),
-                        |ui| {
-                            if ui
-                                .add(Button::new("OPEN ROM BUILDER").width(196.0))
-                                .clicked()
-                            {
-                                open_rom = true;
-                            }
-                        },
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(Button::new("OPEN ROM BUILDER").width(196.0))
+                            .clicked()
+                        {
+                            open_rom = true;
+                        }
+                    });
                 });
             },
         );

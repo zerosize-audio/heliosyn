@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crossbeam_queue::ArrayQueue;
 use heliosyn_core::morph::{Morph, Scene};
 use heliosyn_core::{FirmwareImage, HeliosynEngine, SingleEdit};
-use nih_plug::prelude::Transport;
+use nice_plug::prelude::Transport;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::banks::{Id, Place};

@@ -2,7 +2,7 @@
 //!
 //! Projects store the ids, so they never change. `ids.txt` lists them.
 
-use nih_plug::prelude::Params;
+use nice_plug::prelude::Params;
 use serde_json::Value;
 use zerosize_xmod::{DestInfo, Fold, PortId, Rate, Scope, Share, SourceInfo, Unit, ports};
 

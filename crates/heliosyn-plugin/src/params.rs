@@ -6,15 +6,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use nih_plug::prelude::*;
-use nih_plug_egui::EguiState;
+use nice_plug::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::banks;
 use crate::init_patch;
 use crate::patch_model::{Arpeggiator, MultiPatch, SingleDeepParams, pack_single_words};
 use crate::saturation::SaturationParams;
-use crate::scale;
+use crate::scale::{self, EditorSize};
 use crate::scenes::SavedScenes;
 use crate::xmod::Seat;
 
@@ -473,7 +472,7 @@ pub const PARAM_DEFAULTS: [i32; NUM_CC_PARAMS] = [
 pub struct HeliosynParams {
     /// Persisted editor window size (defaults to `800 × 600` = `0.625×` of `1280 × 960`).
     #[persist = "editor-state"]
-    pub editor_state: Arc<EguiState>,
+    pub editor_state: Arc<EditorSize>,
 
     /// Persisted full patch buffer & discrete switches saved with the DAW project.
     #[persist = "patch"]
@@ -614,7 +613,7 @@ impl Default for HeliosynParams {
     fn default() -> Self {
         let (w, h) = scale::size_for(scale::DEFAULT_SCALE);
         Self {
-            editor_state: EguiState::from_size(w, h),
+            editor_state: EditorSize::new(w, h),
             persisted_patch: Mutex::new(PersistedPatch::default()),
             scenes: Arc::default(),
             arpeggiator: Mutex::new(Arpeggiator::default()),

@@ -11,12 +11,12 @@ use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crossbeam_queue::ArrayQueue;
+use egui::{Rect, Ui};
 use heliosyn_core::HeliosynEngine;
 use heliosyn_core::patchbay::{Offsets, Patchbay, Signals};
 use heliosyn_core::voice::{NUM_VOICES, cv};
-use nih_plug::params::persist::PersistentField;
-use nih_plug::prelude::{Transport, nih_log};
-use nih_plug_egui::egui::{Rect, Ui};
+use nice_plug::params::persist::PersistentField;
+use nice_plug::prelude::{Transport, nice_log};
 use zerosize_xmod::{
     Clock, Engine, Format, ModBlock, Modulate, Note, Panel, Ports, Studio, SynthInfo, Wait,
 };
@@ -426,7 +426,7 @@ impl Seat {
             state.joined = None;
             let (engine, panel) = studio().join::<Patched>(&INFO, loaded.as_deref());
             if let Some(problem) = panel.problem() {
-                nih_log!("XMOD: {problem}");
+                nice_log!("XMOD: {problem}");
             }
             state.joined = Some((panel.clone(), Xmod::new(panel)));
             self.0.wiring.force_push(Wiring::Join(Box::new(engine)));

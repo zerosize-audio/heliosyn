@@ -1,6 +1,6 @@
 //! Verifies ZERO heap allocations occur inside the audio render loop (`render_stereo`,
 //! `SpmpVco::step_host`, `AnalogVoice::step_all`, `LfoCoProc::step_sample`, `Pic17c44`,
-//! `Tms320c25`) — required for `nih_plug`'s `assert_process_allocs` safety check.
+//! `Tms320c25`) — required for `nice_plug`'s `assert_process_allocs` safety check.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

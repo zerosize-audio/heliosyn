@@ -2,8 +2,8 @@
 
 use std::sync::PoisonError;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::Ui;
+use egui::Ui;
+use nice_plug::prelude::ParamSetter;
 use zerosize_randomize::ui::{IgfxUiState, draw_igfx_controls};
 
 use super::EditorUi;

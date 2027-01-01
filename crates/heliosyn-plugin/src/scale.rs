@@ -2,20 +2,22 @@
 //!
 //! The editor is laid out on a fixed 1280 × 960 canvas. The window may be any size of that
 //! shape between `MIN_SCALE` and `MAX_SCALE` (640 × 480 to 2048 × 1536), and the UI is zoomed
-//! to fill it. The zoom comes from the window size the host reports. Hosts cannot resize the
-//! window themselves, so a grip in the bottom-right corner asks the host for a new size,
-//! keeping the aspect ratio. The size is saved with the plugin state. The zoom and the grip are
-//! the UI kit's (`zerosize_ui::window`), within Heliosyn's own scale limits; this module ties
-//! them to the plugin's saved editor state.
+//! to fill it. The zoom comes from the window's real size. A grip in the bottom-right corner asks
+//! the host for a new size, keeping the aspect ratio. The size is saved with the plugin state. The
+//! zoom and the grip are the UI kit's (`zerosize_ui::window`), within Heliosyn's own scale limits;
+//! this module ties them to the saved size.
 
-use nih_plug_egui::EguiState;
-use nih_plug_egui::egui::{self, Ui};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use egui::Ui;
+use nice_plug::params::persist::PersistentField;
+use serde::{Deserialize, Serialize};
 use zerosize_ui::metrics;
 use zerosize_ui::window::{self, ScaleLimits};
 
 /// The canvas the editor is laid out on.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-const DESIGN_SIZE: (u32, u32) = (metrics::CANVAS_W as u32, metrics::CANVAS_H as u32);
+pub const DESIGN_SIZE: (u32, u32) = (metrics::CANVAS_W as u32, metrics::CANVAS_H as u32);
 
 /// The smallest scale the grip goes down to.
 pub const MIN_SCALE: f32 = 0.5;
@@ -29,6 +31,71 @@ const LIMITS: ScaleLimits = ScaleLimits {
     min: MIN_SCALE,
     max: MAX_SCALE,
 };
+
+/// The size of the editor's window in logical points, as it is saved.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedSize {
+    size: (u32, u32),
+}
+
+/// The size of the editor's window, and the one that it asks the host for.
+#[derive(Debug)]
+pub struct EditorSize(Mutex<(SavedSize, Option<(u32, u32)>)>);
+
+impl EditorSize {
+    #[must_use]
+    pub fn new(width: u32, height: u32) -> Arc<Self> {
+        let size = (width, height);
+        Arc::new(Self(Mutex::new((SavedSize { size }, None))))
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut SavedSize, &mut Option<(u32, u32)>) -> R) -> R {
+        let (saved, request) = &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        f(saved, request)
+    }
+
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        self.with(|saved, _| saved.size)
+    }
+
+    /// The window has this size. One that has just opened asks for the size it `wanted`.
+    pub fn opened_at(&self, size: (u32, u32), wanted: Option<(u32, u32)>) {
+        self.with(|saved, request| {
+            saved.size = size;
+            if let Some(wanted) = wanted {
+                *request = (wanted != size).then_some(wanted);
+            }
+        });
+    }
+
+    /// Asks the host for a window of this size, at the end of the frame.
+    pub fn request(&self, size: (u32, u32)) {
+        self.with(|_, request| *request = Some(size));
+    }
+
+    fn take_request(&self) -> Option<(u32, u32)> {
+        self.with(|_, request| request.take())
+    }
+}
+
+impl PersistentField<'_, SavedSize> for Arc<EditorSize> {
+    fn set(&self, new_value: SavedSize) {
+        self.with(|saved, _| *saved = new_value);
+    }
+
+    fn map<F: Fn(&SavedSize) -> R, R>(&self, f: F) -> R {
+        self.with(|saved, _| f(saved))
+    }
+}
+
+/// The size a window opens at that was saved with this size: the nearest the grip could give.
+#[must_use]
+pub fn opening_size(saved: (u32, u32)) -> (u32, u32) {
+    LIMITS
+        .scale_of(saved, DESIGN_SIZE)
+        .map_or_else(|| size_for(fit(saved)), |_| saved)
+}
 
 /// The window size in logical points for `scale`.
 #[must_use]
@@ -45,16 +112,28 @@ pub fn fit(window: (u32, u32)) -> f32 {
 /// Zooms the UI to the window the host gave, with egui's keyboard zoom (which would zoom
 /// without resizing the window) off. Called at the start of every frame; a changed zoom
 /// discards the pass so the frame shown is laid out at the new zoom.
-pub fn apply_zoom(ctx: &egui::Context, state: &EguiState) {
+pub fn apply_zoom(ctx: &egui::Context, state: &EditorSize) {
     window::apply_zoom_within(ctx, state.size(), DESIGN_SIZE, LIMITS);
 }
 
 /// The resize grip at the bottom-right corner of `ui` (the design grid). Dragging asks the
 /// host for the size under the pointer; a double-click asks for the default size.
-pub fn grip(ui: &mut Ui, state: &EguiState) {
+pub fn grip(ui: &mut Ui, state: &EditorSize) {
     let event = window::resize_grip_within(ui, state.size(), DESIGN_SIZE, DEFAULT_SCALE, LIMITS);
-    if let Some(size) = event.request {
-        state.set_requested_size(size);
+    let now = state.size();
+    // A grip held still can ask for two sizes in turn, a point apart.
+    if let Some(size) = event.request
+        && (size.0.abs_diff(now.0) > 1 || size.1.abs_diff(now.1) > 1)
+    {
+        state.request(size);
+    }
+}
+
+/// Asks the host for the size that the grip or SETUP wants, if any. Called after
+/// [`apply_zoom`], at the end of a frame.
+pub fn send_request(ctx: &egui::Context, state: &EditorSize) {
+    if let Some(size) = state.take_request() {
+        window::request_size(ctx, size);
     }
 }
 
@@ -66,10 +145,7 @@ pub fn grip(ui: &mut Ui, state: &EguiState) {
 )]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-
-    use nih_plug::params::persist::PersistentField as _;
-    use nih_plug_egui::egui::{Pos2, Rect, Vec2};
+    use egui::{Pos2, Rect, Vec2};
 
     #[test]
     fn default_size_fits_a_laptop() {
@@ -144,12 +220,12 @@ mod tests {
     #[test]
     fn the_zoom_follows_the_window_the_host_gave() {
         let ctx = egui::Context::default();
-        let state = EguiState::from_size(800, 600);
+        let state = EditorSize::new(800, 600);
         ctx.run_ui(input(0.0, vec![]), |ui| apply_zoom(ui.ctx(), &state))
             .drop_without_applying_deltas();
         assert!(!ctx.options(|o| o.zoom_with_keyboard));
         assert!((ctx.zoom_factor() - 0.625).abs() < 1e-6);
-        let state = EguiState::from_size(2048, 1536);
+        let state = EditorSize::new(2048, 1536);
         ctx.run_ui(input(0.1, vec![]), |ui| apply_zoom(ui.ctx(), &state))
             .drop_without_applying_deltas();
         assert!((ctx.zoom_factor() - 1.6).abs() < 1e-6);
@@ -158,18 +234,18 @@ mod tests {
             .drop_without_applying_deltas();
         assert!((ctx.zoom_factor() - 1.6).abs() < 1e-6);
         // A window of another shape (a host that refused a resize) fits the design.
-        let state = EguiState::from_size(1600, 600);
+        let state = EditorSize::new(1600, 600);
         ctx.run_ui(input(0.3, vec![]), |ui| apply_zoom(ui.ctx(), &state))
             .drop_without_applying_deltas();
         assert!((ctx.zoom_factor() - fit((1600, 600))).abs() < 1e-6);
     }
 
-    /// The plugin window as egui-baseview and `nih_plug_egui` drive egui: the screen is set from
+    /// The plugin window as egui-baseview drives egui: the screen is set from
     /// the window's size and the zoom before the frame, and a size the grip asked for is applied
     /// inside it, before the editor zooms.
     struct PluginWindow {
         ctx: egui::Context,
-        state: Arc<EguiState>,
+        state: Arc<EditorSize>,
         native: f32,
         time: f64,
     }
@@ -201,8 +277,7 @@ mod tests {
             let mut out = self.ctx.run_ui(raw, |root| {
                 let ctx = root.ctx().clone();
                 if let Some(size) = resize.take() {
-                    let new = Arc::into_inner(EguiState::from_size(size.0, size.1));
-                    state.set(new.expect("the only owner"));
+                    state.opened_at(size, None);
                     let points = Vec2::new(size.0 as f32, size.1 as f32) / ctx.zoom_factor();
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(points));
                 }
@@ -226,13 +301,70 @@ mod tests {
         }
     }
 
+    /// Projects saved with any version keep the size of their window, also in an older one.
+    #[test]
+    fn the_saved_size_has_the_format_it_always_had() {
+        let state = EditorSize::new(800, 600);
+        let old: SavedSize = serde_json::from_str(r#"{"size":[1024,768]}"#).unwrap();
+        state.set(old);
+        assert_eq!(state.size(), (1024, 768));
+        let saved = state.map(|size| serde_json::to_string(size).unwrap());
+        assert_eq!(saved, r#"{"size":[1024,768]}"#);
+    }
+
+    #[test]
+    fn a_window_opens_at_the_saved_size_or_the_nearest_the_grip_gives() {
+        assert_eq!(opening_size((1024, 768)), (1024, 768));
+        assert_eq!(opening_size((1600, 600)), (800, 600));
+        assert_eq!(opening_size((4000, 3000)), (2048, 1536));
+        assert_eq!(opening_size((0, 0)), (640, 480));
+    }
+
+    /// A host that opens the window at another size is asked for the saved one, once.
+    #[test]
+    fn an_opening_window_asks_for_the_saved_size_once() {
+        let state = EditorSize::new(1024, 768);
+        state.opened_at((800, 600), Some((1024, 768)));
+        assert_eq!(state.take_request(), Some((1024, 768)));
+        state.opened_at((800, 600), None);
+        assert_eq!((state.take_request(), state.size()), (None, (800, 600)));
+        state.opened_at((1024, 768), Some((1024, 768)));
+        assert_eq!(state.take_request(), None);
+    }
+
+    /// What is asked for in a frame reaches the window in real points, whatever the zoom.
+    #[test]
+    fn a_request_is_sent_in_real_points() {
+        for size in [(800, 600), (2048, 1536)] {
+            let ctx = egui::Context::default();
+            let state = EditorSize::new(size.0, size.1);
+            state.request((1280, 960));
+            let mut out = ctx.run_ui(input(0.0, vec![]), |ui| {
+                apply_zoom(ui.ctx(), &state);
+                send_request(ui.ctx(), &state);
+            });
+            out.textures_delta.clear();
+            // The window follows the last one; the first keeps its size while the zoom changes.
+            let sent = out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .rev()
+                .find_map(|c| match c {
+                    egui::ViewportCommand::InnerSize(s) => Some(*s * ctx.zoom_factor()),
+                    _ => None,
+                });
+            let sent = sent.expect("a request");
+            assert!((sent - Vec2::new(1280.0, 960.0)).length() < 1.0, "{sent:?}");
+        }
+    }
+
     /// A frame that resizes the window is laid out for the new size, not the previous one.
     #[test]
     fn a_frame_that_resizes_is_laid_out_for_the_new_window() {
         for native in [1.0_f32, 2.0] {
             let mut window = PluginWindow {
                 ctx: egui::Context::default(),
-                state: EguiState::from_size(800, 600),
+                state: EditorSize::new(800, 600),
                 native,
                 time: 0.0,
             };
@@ -267,7 +399,7 @@ mod tests {
     fn a_drag_past_the_edge_goes_on_and_a_release_outside_ends_it() {
         let mut window = PluginWindow {
             ctx: egui::Context::default(),
-            state: EguiState::from_size(800, 600),
+            state: EditorSize::new(800, 600),
             native: 1.0,
             time: 0.0,
         };
@@ -284,24 +416,45 @@ mod tests {
         );
         window.frame(None, vec![]);
         assert!(window.ctx.dragged_id().is_some(), "the drag goes on");
-        let asked = requested(&window.state);
-        assert!(asked.contains("Some((1000, 750))"), "{asked}");
+        assert_eq!(window.state.take_request(), Some((1000, 750)));
         window.frame(None, vec![press(past, false)]);
         window.frame(None, vec![]);
         assert!(window.ctx.dragged_id().is_none(), "the release ends it");
     }
 
-    /// The size the grip asked the host for, read from the state's debug form (the
-    /// request has no getter).
-    fn requested(state: &EguiState) -> String {
-        let s = format!("{state:?}");
-        let at = s.find("requested_size").expect("field");
-        s[at..].split('}').next().unwrap_or_default().to_owned()
+    /// At many places of the pointer the height is right between two points, and the last digit
+    /// of the zoom decides which it is. The window of a grip held there changed in every frame.
+    #[test]
+    fn a_grip_held_still_keeps_the_window_still() {
+        for target in 0..200 {
+            let mut window = PluginWindow {
+                ctx: egui::Context::default(),
+                state: EditorSize::new(1926, 1444),
+                native: 2.0,
+                time: 0.0,
+            };
+            window.frame(None, vec![]);
+            let points =
+                |window: &PluginWindow, x: f32, y: f32| Pos2::new(x, y) / window.ctx.zoom_factor();
+            let from = points(&window, 1921.0, 1439.0);
+            window.frame(None, vec![egui::Event::PointerMoved(from)]);
+            window.frame(None, vec![press(from, true)]);
+            // The corner goes here, and keeps its distance to the pointer.
+            let x = 800.0 + target as f32 * 4.0;
+            let to = points(&window, x - 5.0, x * 0.75 + 1.0 - 5.0);
+            window.frame(None, vec![egui::Event::PointerMoved(to)]);
+            for _ in 0..4 {
+                let size = window.state.take_request();
+                window.frame(size, vec![]);
+            }
+            assert!((window.state.size().0 as f32 - x).abs() < 8.0, "{x}");
+            assert_eq!(window.state.take_request(), None, "{x}");
+        }
     }
 
     fn run_grip(
         ctx: &egui::Context,
-        state: &EguiState,
+        state: &EditorSize,
         time: f64,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
@@ -327,7 +480,7 @@ mod tests {
     #[test]
     fn the_grip_draws_three_lines_in_the_corner() {
         let ctx = egui::Context::default();
-        let state = EguiState::from_size(1280, 960);
+        let state = EditorSize::new(1280, 960);
         let out = run_grip(&ctx, &state, 0.0, vec![]);
         let lines: Vec<[Pos2; 2]> = out
             .shapes
@@ -343,29 +496,25 @@ mod tests {
             [4.0_f32, 8.0, 12.0]
                 .map(|d| [Pos2::new(1277.0 - d, 957.0), Pos2::new(1277.0, 957.0 - d)])
         );
-        assert!(requested(&state).contains("None"), "{}", requested(&state));
+        assert_eq!(state.take_request(), None);
     }
 
     #[test]
     fn double_clicking_the_grip_asks_for_the_default_size() {
         let ctx = egui::Context::default();
-        let state = EguiState::from_size(1280, 960);
+        let state = EditorSize::new(1280, 960);
         let at = Pos2::new(1270.0, 950.0);
         let _ = run_grip(&ctx, &state, 0.0, vec![egui::Event::PointerMoved(at)]);
         let _ = run_grip(&ctx, &state, 0.01, vec![press(at, true), press(at, false)]);
         let _ = run_grip(&ctx, &state, 0.02, vec![press(at, true), press(at, false)]);
         let _ = run_grip(&ctx, &state, 0.03, vec![]);
-        assert!(
-            requested(&state).contains("Some((800, 600))"),
-            "{}",
-            requested(&state)
-        );
+        assert_eq!(state.take_request(), Some((800, 600)));
     }
 
     #[test]
     fn dragging_the_grip_asks_for_the_size_under_the_pointer() {
         let ctx = egui::Context::default();
-        let state = EguiState::from_size(1280, 960);
+        let state = EditorSize::new(1280, 960);
         let from = Pos2::new(1270.0, 950.0);
         let _ = run_grip(&ctx, &state, 0.0, vec![egui::Event::PointerMoved(from)]);
         let _ = run_grip(&ctx, &state, 0.1, vec![press(from, true)]);
@@ -376,11 +525,7 @@ mod tests {
             let _ = run_grip(&ctx, &state, t, vec![egui::Event::PointerMoved(p)]);
             t += 0.1;
         }
-        assert!(
-            requested(&state).contains("Some((960, 720))"),
-            "{}",
-            requested(&state)
-        );
+        assert_eq!(state.take_request(), Some((960, 720)));
         let _ = run_grip(&ctx, &state, t, vec![press(Pos2::new(950.0, 710.0), false)]);
     }
 }

@@ -17,8 +17,10 @@ zerosize-xmod = { workspace = true }
 zerosize-xmod-link = { workspace = true }
 zerosize-xmod-ui = { workspace = true }
 zerosize-randomize = { workspace = true, features = ["ui"] }
-nih_plug = { workspace = true }
-nih_plug_egui = { workspace = true }
+nice-plug = { workspace = true }
+nice-plug-egui = { workspace = true }
+egui = { workspace = true }
+egui_glow = { workspace = true }
 rtrb = "0.3"
 crossbeam-queue = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -33,7 +35,23 @@ clap-wrapper = { version = "0.18", default-features = false, features = ["auv2",
 
 [dev-dependencies]
 png = "0.17"
+# The host in examples/window.
+clap-sys = "0.5"
 zerosize-randomize = { workspace = true, features = ["dev"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = "0.13"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The versions that baseview has.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSResponder",
+    "NSRunningApplication", "NSView", "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSArray", "NSDate", "NSGeometry", "NSObjCRuntime", "NSRunLoop", "NSString",
+] }
 
 [lints]
 workspace = true

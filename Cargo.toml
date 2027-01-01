@@ -1,5 +1,5 @@
 # Workspace Cargo.toml for Heliosyn.
-# Requires Rust >= 1.97 (edition 2024, resolver 3; zerosize-ui uses egui 0.37, as the patched nih_plug_egui does).
+# Requires Rust >= 1.97 (edition 2024, resolver 3; zerosize-ui and nice-plug-egui use egui 0.37).
 
 [workspace]
 resolver = "3"
@@ -37,11 +37,12 @@ zerosize-xmod-ui = { git = "https://github.com/zerosize-audio/mod.git", branch =
 # The randomizer behind RANDOM, shared by the Zerosize Audio synths.
 zerosize-randomize = { git = "https://github.com/zerosize-audio/randomize.git", branch = "main" }
 
-# Plugin framework (patched to vendor/ for zoom-aware egui-baseview, HiDPI resize grip,
-# offline render mode reporting, and warning-free Rust 1.97 builds).
-nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs"] }
-nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
-nih_plug_xtask = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+# Plugin framework, patched below.
+nice-plug = { version = "0.4.2", features = ["assert_process_allocs"] }
+nice-plug-egui = "0.6"
+nice-plug-xtask = "0.1.1"
+egui = { version = "0.37", default-features = false }
+egui_glow = { version = "0.37", default-features = false }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -56,15 +57,9 @@ opt-level = 3
 # release profile carries no debuginfo of its own, so nothing is lost by not stripping.
 strip = "none"
 
-# egui-baseview that honours egui's zoom factor (vendor/egui-baseview/README.md), and
-# nih_plug / nih_plug_egui with public resize request, HiDPI-correct window resizing,
-# and offline render mode fixes (vendor/nih_plug_egui/README.md, vendor/nih_plug/README.md).
-[patch."https://github.com/RustAudio/baseview.git"]
-baseview = { path = "vendor/baseview" }
-
-[patch."https://github.com/BillyDM/egui-baseview.git"]
+# Each README says what is changed: exports in VST3 hosts that announce them late, and hosts that
+# dispatch messages while the editor draws.
+[patch.crates-io]
+nice-plug = { path = "vendor/nice-plug" }
+nice-plug-core = { path = "vendor/nice-plug-core" }
 egui-baseview = { path = "vendor/egui-baseview" }
-
-[patch."https://github.com/robbert-vdh/nih-plug.git"]
-nih_plug = { path = "vendor/nih_plug" }
-nih_plug_egui = { path = "vendor/nih_plug_egui" }

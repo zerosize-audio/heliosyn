@@ -8,7 +8,7 @@
 
 #![allow(clippy::cast_precision_loss)]
 
-use nih_plug::prelude::{Smoother, SmoothingStyle};
+use nice_plug::prelude::{Smoother, SmoothingStyle};
 use polysat::Params as Settings;
 use polysat::tanh::{TanhConfig, TanhParams, TanhSaturator};
 

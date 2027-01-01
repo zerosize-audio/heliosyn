@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
-use nih_plug::prelude::ParamSetter;
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::Step;
 
 use crate::banks::{self, Bank, Id, Place};

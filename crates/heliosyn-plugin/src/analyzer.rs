@@ -17,7 +17,7 @@
 
 use std::f32::consts::PI;
 
-use nih_plug_egui::egui::{
+use egui::{
     self, Align2, Color32, CornerRadius, Mesh, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2,
     vec2,
 };

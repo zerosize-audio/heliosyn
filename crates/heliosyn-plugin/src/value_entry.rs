@@ -168,7 +168,7 @@ pub fn parse_midi_note_range(lo: i32, hi: i32, zero_is_track: bool, text: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nih_plug_egui::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
+    use egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
     use zerosize_ui::{Knob, entry};
 
     fn raw_input(time: f64, events: Vec<Event>) -> egui::RawInput {

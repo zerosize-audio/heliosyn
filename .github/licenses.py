@@ -14,6 +14,8 @@ NAME = re.compile(r"(licen[cs]e|copying|notice|[ou]fl|copyright|hack-regular\.tx
 SKIP = {".rs", ".toml", ".py", ".json", ".html"}
 # Published without a license file, although MIT asks for its text: add it with their authors.
 MIT = pathlib.Path("LICENSE-MIT").read_text("utf-8").split("\n\n", 2)[2].strip()
+# The packages of nice-plug are published without theirs.
+ISC = pathlib.Path("vendor/nice-plug/LICENSE").read_text("utf-8").strip()
 texts, bare = {}, []
 for package in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
     if package["id"] in ours:
@@ -35,6 +37,8 @@ for package in sorted(meta["packages"], key=lambda p: (p["name"], p["version"]))
         source = package["repository"] or ""
         text = f"MIT License\n\nCopyright (c) {holder}\n{source}".strip() + f"\n\n{MIT}"
         texts.setdefault(text, []).append(label)
+    elif not found and (package["repository"] or "").endswith("/nice-plug"):
+        texts.setdefault(ISC, []).append(label)
     elif not found:
         bare.append(f"{label} {package['repository'] or ''}")
 

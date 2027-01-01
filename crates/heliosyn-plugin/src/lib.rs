@@ -27,8 +27,9 @@ use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
-use nih_plug::prelude::*;
-use nih_plug::wrapper::state::ParamValue;
+use nice_plug::midi::{Channel, Key};
+use nice_plug::plugin::ParamValue;
+use nice_plug::prelude::*;
 use zerosize_ui::Skin;
 use zerosize_xmod::Wait;
 
@@ -195,6 +196,7 @@ impl Plugin for HeliosynPlugin {
     const MIDI_OUTPUT: MidiConfig = MidiConfig::None;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
+    type Editor = editor::EditorWindow;
     type SysExMessage = ();
     type BackgroundTask = ();
 
@@ -212,15 +214,15 @@ impl Plugin for HeliosynPlugin {
         kind.or_insert_with(polysat);
     }
 
-    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        editor::create(self.params.clone(), self.shared())
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        Some(editor::create(self.params.clone(), self.shared()))
     }
 
-    fn initialize(
+    fn activate(
         &mut self,
         _audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        context: &mut impl InitContext<Self>,
+        context: &mut impl ActivateContext<Self>,
     ) -> bool {
         let sr = f64::from(buffer_config.sample_rate);
         self.host_rate = sr;
@@ -259,7 +261,7 @@ impl Plugin for HeliosynPlugin {
             }
         }
 
-        // Hosts may hand over a saved state only after the first `initialize`, which then runs again.
+        // Hosts may hand over a saved state only after the first `activate`, which then runs again.
         let playing = self.worker.shared.playing_scenes();
         if let Some(state) = self.host_state.newly_loaded(&self.params, playing) {
             self.last_cc_values = state.cc_values;
@@ -384,8 +386,8 @@ impl Vst3Plugin for HeliosynPlugin {
     ];
 }
 
-nih_export_clap!(HeliosynPlugin);
-nih_export_vst3!(HeliosynPlugin);
+nice_export_clap!(HeliosynPlugin);
+nice_export_vst3!(HeliosynPlugin);
 #[cfg(target_os = "macos")]
 clap_wrapper::export_auv2!();
 
@@ -393,29 +395,24 @@ clap_wrapper::export_auv2!();
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn midi_message<S>(event: &NoteEvent<S>) -> Option<([u8; 3], u8)> {
     let to_7_bit = |value: f32| (value.clamp(0.0, 1.0) * 127.0).round() as u8;
+    // A note for any channel goes to the first.
+    let on = |status: u8, channel: Channel| status | (channel.number().unwrap_or(0) & 0x0F);
     Some(match *event {
         NoteEvent::NoteOn {
             channel,
-            note,
+            key: Key::Number(key),
             velocity,
             ..
         } => (
-            [
-                0x90 | (channel & 0x0F),
-                note & 0x7F,
-                to_7_bit(velocity).max(1),
-            ],
+            [on(0x90, channel), key & 0x7F, to_7_bit(velocity).max(1)],
             3,
         ),
         NoteEvent::NoteOff {
             channel,
-            note,
+            key: Key::Number(key),
             velocity,
             ..
-        } => (
-            [0x80 | (channel & 0x0F), note & 0x7F, to_7_bit(velocity)],
-            3,
-        ),
+        } => ([on(0x80, channel), key & 0x7F, to_7_bit(velocity)], 3),
         NoteEvent::MidiCC {
             channel, cc, value, ..
         } => ([0xB0 | (channel & 0x0F), cc & 0x7F, to_7_bit(value)], 3),
@@ -443,6 +440,7 @@ fn midi_message<S>(event: &NoteEvent<S>) -> Option<([u8; 3], u8)> {
 #[cfg(test)]
 mod tests {
     use heliosyn_core::morph::{FilterState, Morph};
+    use nice_plug::midi::VoiceID;
 
     use super::*;
 
@@ -451,9 +449,9 @@ mod tests {
         let bytes = |event: NoteEvent<()>| midi_message(&event);
         let note = |velocity| NoteEvent::NoteOn {
             timing: 0,
-            voice_id: None,
-            channel: 1,
-            note: 60,
+            voice_id: VoiceID::Wildcard,
+            channel: Channel::Number(1),
+            key: Key::Number(60),
             velocity,
         };
         assert_eq!(bytes(note(1.0)), Some(([0x91, 60, 127], 3)));
@@ -478,16 +476,16 @@ mod tests {
         assert_eq!(
             bytes(NoteEvent::Choke {
                 timing: 0,
-                voice_id: None,
-                channel: 0,
-                note: 60
+                voice_id: VoiceID::Wildcard,
+                channel: Channel::Number(0),
+                key: Key::Number(60)
             }),
             None
         );
     }
 
     #[test]
-    fn a_state_loaded_after_the_first_initialize_reaches_the_synth() {
+    fn a_state_loaded_after_the_first_activate_reaches_the_synth() {
         let params = HeliosynParams::default();
         let mut host_state = HostState::default();
         assert!(

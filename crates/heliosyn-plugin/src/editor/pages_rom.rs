@@ -13,8 +13,8 @@
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
-use nih_plug::prelude::ParamSetter;
-use nih_plug_egui::egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use nice_plug::prelude::ParamSetter;
 use zerosize_ui::{Button, DotGraph, Label, Segment, Skin, Type, metrics, paint_tracked, rule};
 
 use crate::editor::widgets::{at, named_stepper};
