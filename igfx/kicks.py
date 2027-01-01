@@ -1,4 +1,4 @@
-"""Breeds kicks by design, each from scratch, and adds them to the archive.
+"""Breeds kicks by design, each on its own, and adds them to the archive. Run again to go on.
 
 One search for all kicks ended with one way to build them: dark, with the same drop and drive. Run it
 after `train.py breed kick`: kicks.py SECONDS SEED [DESIGN...]"""
@@ -25,7 +25,7 @@ DESIGNS = {
     ),
     "warehouse": (  # a dull thud in a cloud of dark noise
         {"noise\\.level": [70, 127], "noise\\.pink": 1, "filter\\.cutoff": [40, 85], "filter\\.resonance": [0, 60], "route3\\.source1": 7, "route3\\.source2": 0},
-        {"lowmid": (0.12, 1), "drive": (-16, 6), "drop": (1.5, 2.6)},
+        {"lowmid": (0.07, 1), "drive": (-18, 6), "brightness": (110, 2000)},
     ),
     "bite": (  # overdriven until the mids bark
         {"filter\\.cutoff": [70, 127], "filter\\.resonance": [60, 127], "vco[12]\\.level": [110, 127], "route[34]\\.amount": [100, 127], "noise\\.level": [0, 90]},
@@ -41,7 +41,7 @@ DESIGNS = {
     ),
     "round": (  # almost only sub
         {"noise\\.level": 0, "rco[12]\\.level": 0, "filter\\.cutoff": [10, 50], "filter\\.resonance": [0, 50], "route[34]\\.to": 0, "env2\\.decay": [60, 78], "vco2\\.pulse": 1},
-        {"drive": (-28, -15), "brightness": (40, 90), "body_ms": (240, 450), "click": (-38, -18)},
+        {"drive": (-28, -13), "brightness": (40, 110), "body_ms": (220, 450)},
     ),
 }
 
@@ -54,7 +54,6 @@ def breed_design(name: str, seconds: float, seed: int, workers: int = 4) -> None
     p.kinds = p.kinds | {"kick": p.kinds["kick"] | {"brightness": [80, 140, 260], "drop": [2.2, 3.2]}}
     home, p.work = p.work, p.work / f"kick-{name}"
     p.work.mkdir(exist_ok=True)
-    (p.work / "archive.npz").unlink(missing_ok=True)
     breed.run(p, "kick", seconds, seed, 480, workers)
     if not (p.work / "archive.npz").exists():
         return
