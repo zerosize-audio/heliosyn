@@ -11,9 +11,6 @@ use raw_window_handle::HasRawWindowHandle;
 
 use crate::{renderer::Renderer, GraphicsConfig};
 
-/// The most passes a frame runs when its layout is discarded.
-const MAX_PASSES: usize = 3;
-
 pub struct Queue<'a> {
     bg_color: &'a mut Rgba,
     close_requested: &'a mut bool,
@@ -79,7 +76,7 @@ impl OpenSettings {
 pub struct EguiWindow<State, U>
 where
     State: 'static + Send,
-    U: FnMut(&egui::Context, &mut Queue, &mut State),
+    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
     U: 'static + Send,
 {
     user_state: Option<State>,
@@ -89,11 +86,11 @@ where
     viewport_id: egui::ViewportId,
     start_time: Instant,
     egui_input: egui::RawInput,
-    /// The pointer in native points, `None` outside the window.
-    pointer_pos_logical: Option<egui::Pos2>,
-    /// The zoom in which egui was last given it.
-    pointer_zoom: f32,
-    pointer_hold: PointerHold,
+    /// The pointer in the window's logical points, before egui's zoom: the zoom may change before
+    /// the next event is made from it. Kept when the pointer leaves, so that a button released
+    /// outside is still reported.
+    pointer_pos: Option<Pos2>,
+    modifiers: egui::Modifiers,
     current_cursor_icon: baseview::MouseCursor,
 
     renderer: Renderer,
@@ -115,7 +112,7 @@ where
 impl<State, U> EguiWindow<State, U>
 where
     State: 'static + Send,
-    U: FnMut(&egui::Context, &mut Queue, &mut State),
+    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
     U: 'static + Send,
 {
     fn new<B>(
@@ -136,8 +133,6 @@ where
             panic!("gpu backend failed to initialize: \n {err}")
         });
         let egui_ctx = egui::Context::default();
-        // With egui's own limit of 2 the last pass here would not paint.
-        egui_ctx.options_mut(|o| o.max_passes = MAX_PASSES.try_into().unwrap());
 
         // Assume scale for now until there is an event with a new one.
         let pixels_per_point = match open_settings.scale_policy {
@@ -199,9 +194,8 @@ where
             viewport_id,
             start_time,
             egui_input,
-            pointer_pos_logical: None,
-            pointer_zoom: 1.0,
-            pointer_hold: PointerHold::default(),
+            pointer_pos: None,
+            modifiers: egui::Modifiers::default(),
             current_cursor_icon: baseview::MouseCursor::Default,
 
             renderer,
@@ -295,15 +289,14 @@ where
         self.egui_ctx.zoom_factor()
     }
 
-    /// The pointer in egui's points at the zoom of now.
-    fn pointer_in_points(&mut self) -> Option<Pos2> {
-        self.pointer_zoom = self.zoom();
-        Some(self.pointer_pos_logical? / self.pointer_zoom)
+    /// The pointer in egui points at the current zoom.
+    fn pointer_in_points(&self) -> Option<Pos2> {
+        self.pointer_pos.map(|pos| pos / self.zoom())
     }
 
     /// Update the pressed key modifiers when a mouse event has sent a new set of modifiers.
     fn update_modifiers(&mut self, modifiers: &Modifiers) {
-        let m = &mut self.egui_input.modifiers;
+        let mut m = self.modifiers;
         m.alt = modifiers.contains(Modifiers::ALT);
         m.shift = modifiers.contains(Modifiers::SHIFT);
         m.ctrl = modifiers.contains(Modifiers::CONTROL);
@@ -315,13 +308,24 @@ where
             m.mac_cmd = false;
             m.command = m.ctrl;
         }
+        self.set_modifiers(m);
+    }
+
+    /// egui keeps the modifier state itself, and learns of a change from an event.
+    fn set_modifiers(&mut self, modifiers: egui::Modifiers) {
+        if self.modifiers != modifiers {
+            self.modifiers = modifiers;
+            self.egui_input
+                .events
+                .push(egui::Event::ModifiersChanged(modifiers));
+        }
     }
 }
 
 impl<State, U> WindowHandler for EguiWindow<State, U>
 where
     State: 'static + Send,
-    U: FnMut(&egui::Context, &mut Queue, &mut State),
+    U: FnMut(&mut egui::Ui, &mut Queue, &mut State),
     U: 'static + Send,
 {
     fn on_frame(&mut self, window: &mut Window) {
@@ -330,49 +334,24 @@ where
         };
 
         self.egui_input.time = Some(self.start_time.elapsed().as_secs_f64());
-        // Like `egui::Context::run`: a pass that asks to be discarded, because the window or the
-        // zoom changed in it, is run again, so that the frame shown fits the window it is in.
-        // Only the shapes of the last pass are painted.
-        let mut full_output = egui::FullOutput::default();
-        for completed in 0..MAX_PASSES {
-            self.egui_ctx.output_mut(|output| {
-                output.num_completed_passes = completed;
-                output.request_discard_reasons.clear();
-            });
+        // In zoomed points: egui lays out at native pixels per point times its zoom factor.
+        self.egui_input.screen_rect = Some(calculate_screen_rect(
+            self.physical_size,
+            self.points_per_pixel / self.egui_ctx.zoom_factor(),
+        ));
 
-            // In zoomed points: egui lays out at native pixels per point times its zoom factor.
-            let zoom = self.egui_ctx.zoom_factor();
-            self.egui_input.screen_rect = Some(calculate_screen_rect(
-                self.physical_size,
-                self.points_per_pixel / zoom,
-            ));
-            // egui keeps the last position it was given, in the zoom of that time. A pointer held
-            // still would be read in the wrong place, and the resize grip would run away from it.
-            if let Some(native) = self.pointer_pos_logical {
-                if (self.pointer_zoom - zoom).abs() > 1e-6 {
-                    self.pointer_zoom = zoom;
-                    let moved = egui::Event::PointerMoved(native / zoom);
-                    self.egui_input.events.push(moved);
-                }
-            }
+        //let mut repaint_requested = false;
+        let mut queue = Queue::new(
+            &mut self.bg_color,
+            &mut self.close_requested,
+            &mut self.physical_size,
+        );
 
-            self.egui_ctx.begin_pass(self.egui_input.take());
-
-            let mut queue = Queue::new(
-                &mut self.bg_color,
-                &mut self.close_requested,
-                &mut self.physical_size,
-            );
-
-            (self.user_update)(&self.egui_ctx, &mut queue, state);
-
-            let output = self.egui_ctx.end_pass();
-            let again = output.platform_output.requested_discard();
-            full_output.append(output);
-            if !again {
-                break;
-            }
-        }
+        // egui repeats the pass within the frame if the update asks it to (`request_discard`).
+        let user_update = &mut self.user_update;
+        let mut full_output = self.egui_ctx.run_ui(self.egui_input.take(), |ui| {
+            user_update(ui, &mut queue, state);
+        });
 
         if self.close_requested {
             window.close();
@@ -380,7 +359,7 @@ where
 
         // A text field that just took focus needs the keyboard. Hosts such as REAPER keep the
         // first responder on macOS, so take it back for this view.
-        let text_active = self.egui_ctx.wants_keyboard_input();
+        let text_active = self.egui_ctx.egui_wants_keyboard_input();
         if text_active && !self.text_active {
             window.focus();
         }
@@ -388,29 +367,41 @@ where
 
         let Some(viewport_output) = full_output.viewport_output.get(&self.viewport_id) else {
             // The main window was closed by egui.
+            full_output.textures_delta.clear();
             window.close();
             return;
         };
 
+        let mut inner_size = None;
         for command in viewport_output.commands.iter() {
             match command {
                 ViewportCommand::Close => {
                     window.close();
                 }
-                ViewportCommand::InnerSize(size) => window.resize(baseview::Size {
-                    width: size.x.max(1.0) as f64,
-                    height: size.y.max(1.0) as f64,
-                }),
+                ViewportCommand::InnerSize(size) => inner_size = Some(*size),
                 _ => {}
             }
         }
+        // As egui counts them, the size is in zoomed points, and the window takes logical ones.
+        // Only the last request of the frame counts: an earlier pass may have asked at the old zoom.
+        if let Some(size) = inner_size {
+            let size = size * self.egui_ctx.zoom_factor();
+            window.resize(baseview::Size {
+                width: size.x.round().max(1.0) as f64,
+                height: size.y.round().max(1.0) as f64,
+            });
+        }
 
         let now = Instant::now();
-        let do_repaint_now = if let Some(t) = self.repaint_after {
+        let due = if let Some(t) = self.repaint_after {
             now >= t || viewport_output.repaint_delay.is_zero()
         } else {
             viewport_output.repaint_delay.is_zero()
         };
+        // Texture changes are handed out once. A frame that has some is painted even if nothing
+        // asked for a repaint, or they would be lost (and egui panics on that in debug builds).
+        let do_repaint_now = due || !full_output.textures_delta.is_empty();
+
         self.repaint_after = next_repaint(
             self.repaint_after,
             do_repaint_now,
@@ -442,6 +433,8 @@ where
                 egui::OutputCommand::CopyImage(_) => {
                     log::warn!("Copying images is not supported in egui_baseview.");
                 }
+                // Only for platforms with a primary selection to fill.
+                egui::OutputCommand::TextSelectionSettled(_) => {}
                 egui::OutputCommand::OpenUrl(open_url) => {
                     if let Err(err) = open::that_detached(&open_url.url) {
                         log::error!("Open error: {}", err);
@@ -486,14 +479,12 @@ where
                 } => {
                     self.update_modifiers(modifiers);
 
-                    self.pointer_pos_logical = Some(pos2(position.x as f32, position.y as f32));
-                    if let Some(pos) = self.pointer_in_points() {
-                        self.egui_input.events.push(egui::Event::PointerMoved(pos));
-                    }
+                    self.pointer_pos = Some(pos2(position.x as f32, position.y as f32));
+                    let pos = pos2(position.x as f32, position.y as f32) / self.zoom();
+                    self.egui_input.events.push(egui::Event::PointerMoved(pos));
                 }
                 baseview::MouseEvent::ButtonPressed { button, modifiers } => {
                     self.update_modifiers(modifiers);
-                    self.pointer_hold.pressed();
 
                     // A click in the editor takes the keyboard back from the host on macOS, so
                     // a double-click that opens a text field can be typed into at once.
@@ -506,7 +497,7 @@ where
                                 pos,
                                 button,
                                 pressed: true,
-                                modifiers: self.egui_input.modifiers,
+                                modifiers: self.modifiers,
                             });
                         }
                     }
@@ -520,13 +511,9 @@ where
                                 pos,
                                 button,
                                 pressed: false,
-                                modifiers: self.egui_input.modifiers,
+                                modifiers: self.modifiers,
                             });
                         }
-                    }
-                    if self.pointer_hold.released() {
-                        self.pointer_pos_logical = None;
-                        self.egui_input.events.push(egui::Event::PointerGone);
                     }
                 }
                 baseview::MouseEvent::WheelScrolled {
@@ -558,15 +545,14 @@ where
                     self.egui_input.events.push(egui::Event::MouseWheel {
                         unit,
                         delta,
-                        modifiers: self.egui_input.modifiers,
+                        modifiers: self.modifiers,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
                     });
                 }
-                baseview::MouseEvent::CursorEntered => self.pointer_hold.entered(),
                 baseview::MouseEvent::CursorLeft => {
-                    if self.pointer_hold.cursor_left() {
-                        self.pointer_pos_logical = None;
-                        self.egui_input.events.push(egui::Event::PointerGone);
-                    }
+                    // `zerosize_ui::window` holds this back while a button is down.
+                    self.egui_input.events.push(egui::Event::PointerGone);
                 }
                 _ => {}
             },
@@ -578,7 +564,7 @@ where
                 // The event's own modifier state, then the modifier key itself: some hosts
                 // report a modifier's press before its flag is set.
                 self.update_modifiers(&event.modifiers);
-                let m = &mut self.egui_input.modifiers;
+                let mut m = self.modifiers;
                 match event.code {
                     Code::ShiftLeft | Code::ShiftRight => m.shift = pressed,
                     Code::ControlLeft | Code::ControlRight => {
@@ -596,6 +582,7 @@ where
                     }
                     _ => (),
                 }
+                self.set_modifiers(m);
 
                 // With no text field to type into, the key belongs to the host.
                 if !self.text_active {
@@ -608,7 +595,7 @@ where
                         physical_key: None,
                         pressed,
                         repeat: event.repeat,
-                        modifiers: self.egui_input.modifiers,
+                        modifiers: self.modifiers,
                     });
                 }
 
@@ -617,11 +604,11 @@ where
                     // so we detect these things manually:
                     //
                     // TODO: See if this is an issue in baseview as well.
-                    if is_cut_command(self.egui_input.modifiers, event.code) {
+                    if is_cut_command(self.modifiers, event.code) {
                         self.egui_input.events.push(egui::Event::Cut);
-                    } else if is_copy_command(self.egui_input.modifiers, event.code) {
+                    } else if is_copy_command(self.modifiers, event.code) {
                         self.egui_input.events.push(egui::Event::Copy);
-                    } else if is_paste_command(self.egui_input.modifiers, event.code) {
+                    } else if is_paste_command(self.modifiers, event.code) {
                         if let Some(clipboard_ctx) = &mut self.clipboard_ctx {
                             match clipboard_ctx.get_contents() {
                                 Ok(contents) => {
@@ -635,8 +622,8 @@ where
                     } else if let keyboard_types::Key::Character(written) = &event.key {
                         let printable = !written.chars().any(char::is_control);
                         if printable
-                            && !self.egui_input.modifiers.ctrl
-                            && !self.egui_input.modifiers.command
+                            && !self.modifiers.ctrl
+                            && !self.modifiers.command
                         {
                             self.egui_input
                                 .events
@@ -684,6 +671,9 @@ where
                         .focused = Some(true);
                 }
                 baseview::WindowEvent::Unfocused => {
+                    // egui forgets the held modifiers here. Forget them too, so that one still
+                    // held on return is reported as a change.
+                    self.modifiers = egui::Modifiers::default();
                     self.egui_input
                         .events
                         .push(egui::Event::WindowFocused(false));
@@ -698,23 +688,6 @@ where
         }
 
         EventStatus::Captured
-    }
-}
-
-/// When the next repaint is due, given the one already `pending` and the `delay` this pass asked
-/// for. Counted from the last painted pass: every frame runs a pass that asks anew, so starting
-/// over each time would keep moving the repaint out of reach, and an animation would stand still.
-pub fn next_repaint(
-    pending: Option<Instant>,
-    painted: bool,
-    now: Instant,
-    delay: Duration,
-) -> Option<Instant> {
-    let asked = now.checked_add(delay);
-    if painted {
-        asked
-    } else {
-        pending.into_iter().chain(asked).min()
     }
 }
 
@@ -748,59 +721,19 @@ fn calculate_screen_rect(physical_size: PhySize, points_per_pixel: f32) -> Rect 
     Rect::from_min_size(Pos2::new(0f32, 0f32), vec2(logical_size.0, logical_size.1))
 }
 
-/// Keeps the pointer while a drag leaves the window. macOS reports the cursor leaving even while a
-/// button is held, and egui takes `PointerGone` as the end of the drag, so the resize grip stopped
-/// as soon as it was pulled outward. The pointer goes when the last button is released outside.
-#[derive(Default)]
-struct PointerHold {
-    /// Mouse buttons down now.
-    buttons: u8,
-    /// The cursor left the window while a button was held and has not come back.
-    left: bool,
-}
-
-impl PointerHold {
-    fn pressed(&mut self) {
-        self.buttons = self.buttons.saturating_add(1);
-    }
-
-    /// A button was released. True if the pointer is gone now.
-    fn released(&mut self) -> bool {
-        self.buttons = self.buttons.saturating_sub(1);
-        self.buttons == 0 && std::mem::take(&mut self.left)
-    }
-
-    /// The cursor left the window. True if the pointer is gone now.
-    fn cursor_left(&mut self) -> bool {
-        self.left = self.buttons > 0;
-        !self.left
-    }
-
-    fn entered(&mut self) {
-        self.left = false;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::PointerHold;
-
-    #[test]
-    fn a_drag_keeps_its_pointer_outside_the_window() {
-        let mut hold = PointerHold::default();
-        assert!(hold.cursor_left(), "no button held");
-
-        hold.pressed();
-        hold.pressed();
-        assert!(!hold.cursor_left());
-        assert!(!hold.released(), "one button is still held");
-        assert!(hold.released(), "released outside");
-        assert!(!hold.released(), "a stray release changes nothing");
-
-        hold.pressed();
-        assert!(!hold.cursor_left());
-        hold.entered();
-        assert!(!hold.released(), "released inside");
-        assert!(hold.cursor_left());
+/// When the next repaint is due, given the one already `pending` and the `delay` this pass asked
+/// for. Counted from the last painted pass: every frame runs a pass that asks anew, so starting
+/// over each time would keep moving the repaint out of reach, and an animation would stand still.
+pub fn next_repaint(
+    pending: Option<Instant>,
+    painted: bool,
+    now: Instant,
+    delay: Duration,
+) -> Option<Instant> {
+    let asked = now.checked_add(delay);
+    if painted {
+        asked
+    } else {
+        pending.into_iter().chain(asked).min()
     }
 }

@@ -5,8 +5,6 @@
 //!   call `zerosize_ui::entry::{is_open, open, show, read}` directly so strictly one foreground
 //!   entry field exists per `egui::Context`.
 
-use nih_plug_egui::egui;
-
 fn norm_label(s: &str) -> String {
     s.split_whitespace()
         .collect::<Vec<_>>()
@@ -167,27 +165,6 @@ pub fn parse_midi_note_range(lo: i32, hi: i32, zero_is_track: bool, text: &str) 
     zerosize_ui::entry::read(text, lo, hi, &|v| format_midi_note(v, zero_is_track))
 }
 
-/// For press-to-set controls (sliders, EQ/step bars): remembers the value from before the first
-/// press of a double-click (within 0.3 s) so the double-click frame can restore it before calling
-/// `zerosize_ui::entry::open(...)`.
-#[must_use]
-pub fn before_press(ui: &egui::Ui, resp: &egui::Response, v: i32) -> Option<i32> {
-    let id = resp.id.with("zs-before-press");
-    let (pressed, now) = ui.input(|i| (i.pointer.primary_pressed(), i.time));
-    if pressed && resp.hovered() {
-        let last = ui.memory(|m| m.data.get_temp::<(i32, f64)>(id));
-        if last.is_none_or(|(_, t)| now - t > 0.3) {
-            ui.memory_mut(|m| m.data.insert_temp(id, (v, now)));
-        }
-    }
-    if resp.double_clicked() {
-        ui.memory(|m| m.data.get_temp::<(i32, f64)>(id))
-            .map(|(v, _)| v)
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,22 +215,23 @@ mod tests {
     fn entry_bad_text_stays_open_escape_and_click_away_cancel() {
         let ctx = egui::Context::default();
         zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
-        let key = egui::Id::new("test_entry");
+        let key = egui::Id::unique("test_entry");
         let rect = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(80.0, 30.0));
         let parser = |t: &str| entry::read(t, 0, 127, &|v| v.to_string());
 
         // Open field with bad text and hit Enter -> stays open, returns None.
         entry::open(&ctx, key, "notanumber".to_owned());
         let mut committed = None;
-        let _ = ctx.run(raw_input(0.0, vec![]), |c| {
+        ctx.run_ui(raw_input(0.0, vec![]), |c| {
             egui::CentralPanel::default().show(c, |ui| {
                 committed = entry::show(ui, key, rect, &parser);
             });
-        });
+        })
+        .drop_without_applying_deltas();
         assert!(entry::is_open(&ctx, key));
         assert_eq!(committed, None);
 
-        let _ = ctx.run(
+        ctx.run_ui(
             raw_input(
                 0.1,
                 vec![Event::Key {
@@ -269,12 +247,13 @@ mod tests {
                     committed = entry::show(ui, key, rect, &parser);
                 });
             },
-        );
+        )
+        .drop_without_applying_deltas();
         assert_eq!(committed, None);
         assert!(entry::is_open(&ctx, key), "bad input must stay open");
 
         // Escape cancels and closes immediately.
-        let _ = ctx.run(
+        ctx.run_ui(
             raw_input(
                 0.2,
                 vec![Event::Key {
@@ -290,19 +269,21 @@ mod tests {
                     committed = entry::show(ui, key, rect, &parser);
                 });
             },
-        );
+        )
+        .drop_without_applying_deltas();
         assert_eq!(committed, None);
         assert!(!entry::is_open(&ctx, key), "Escape must close entry");
 
         // Click away cancels and closes.
         entry::open(&ctx, key, "42".to_owned());
-        let _ = ctx.run(raw_input(0.3, vec![]), |c| {
+        ctx.run_ui(raw_input(0.3, vec![]), |c| {
             egui::CentralPanel::default().show(c, |ui| {
                 committed = entry::show(ui, key, rect, &parser);
             });
-        });
+        })
+        .drop_without_applying_deltas();
         assert!(entry::is_open(&ctx, key));
-        let _ = ctx.run(
+        ctx.run_ui(
             raw_input(
                 0.4,
                 vec![
@@ -326,7 +307,8 @@ mod tests {
                     committed = entry::show(ui, key, rect, &parser);
                 });
             },
-        );
+        )
+        .drop_without_applying_deltas();
         assert_eq!(committed, None);
         assert!(!entry::is_open(&ctx, key), "click away must cancel entry");
     }
@@ -340,7 +322,7 @@ mod tests {
         let stored = 48;
         let mut knob_center = Pos2::ZERO;
 
-        let _ = ctx.run(raw_input(0.0, vec![]), |c| {
+        ctx.run_ui(raw_input(0.0, vec![]), |c| {
             egui::CentralPanel::default().show(c, |ui| {
                 let r = ui.add(
                     Knob::new(&mut value, 0..=127)
@@ -349,15 +331,17 @@ mod tests {
                 );
                 knob_center = r.rect.center();
             });
-        });
+        })
+        .drop_without_applying_deltas();
 
         let alt = Modifiers {
             alt: true,
             ..Modifiers::NONE
         };
-        let mut press_in = raw_input(
+        let press_in = raw_input(
             0.1,
             vec![
+                Event::ModifiersChanged(alt),
                 Event::PointerMoved(knob_center),
                 Event::PointerButton {
                     pos: knob_center,
@@ -367,8 +351,7 @@ mod tests {
                 },
             ],
         );
-        press_in.modifiers = alt;
-        let _ = ctx.run(press_in, |c| {
+        ctx.run_ui(press_in, |c| {
             egui::CentralPanel::default().show(c, |ui| {
                 let _ = ui.add(
                     Knob::new(&mut value, 0..=127)
@@ -376,9 +359,10 @@ mod tests {
                         .stored(stored),
                 );
             });
-        });
+        })
+        .drop_without_applying_deltas();
 
-        let mut release_in = raw_input(
+        let release_in = raw_input(
             0.15,
             vec![Event::PointerButton {
                 pos: knob_center,
@@ -387,8 +371,7 @@ mod tests {
                 modifiers: alt,
             }],
         );
-        release_in.modifiers = alt;
-        let _ = ctx.run(release_in, |c| {
+        ctx.run_ui(release_in, |c| {
             egui::CentralPanel::default().show(c, |ui| {
                 let _ = ui.add(
                     Knob::new(&mut value, 0..=127)
@@ -396,7 +379,8 @@ mod tests {
                         .stored(stored),
                 );
             });
-        });
+        })
+        .drop_without_applying_deltas();
 
         assert_eq!(value, stored, "Alt-click must reset Knob to stored value");
     }
