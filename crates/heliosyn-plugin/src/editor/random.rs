@@ -32,10 +32,14 @@ pub(super) struct Snapshot {
 fn new_sound(igfx: &mut IgfxUiState, now: Snapshot) -> Snapshot {
     let (category, amount, scope) = (igfx.category, igfx.amount, igfx.scope as u8);
     let Snapshot {
-        mut patch, scenes, ..
+        mut patch,
+        knobs,
+        extra,
+        scenes,
     } = now;
     // Scenes hold a filter each, so a new filter replaces them. It starts from what is heard.
-    let knobs = patch.words_array();
+    // Packed here, since the patch keeps no words of its own until an OS is known.
+    let knobs = patch.pack_words(&knobs, &extra);
     let (mut words, scenes) = if scope_has_filter(scope) {
         (SavedScenes::single(scenes, knobs).words, None)
     } else {
