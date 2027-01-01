@@ -120,11 +120,7 @@ pub fn apply_zoom(ctx: &egui::Context, state: &EditorSize) {
 /// host for the size under the pointer; a double-click asks for the default size.
 pub fn grip(ui: &mut Ui, state: &EditorSize) {
     let event = window::resize_grip_within(ui, state.size(), DESIGN_SIZE, DEFAULT_SCALE, LIMITS);
-    let now = state.size();
-    // A grip held still can ask for two sizes in turn, a point apart.
-    if let Some(size) = event.request
-        && (size.0.abs_diff(now.0) > 1 || size.1.abs_diff(now.1) > 1)
-    {
+    if let Some(size) = event.request {
         state.request(size);
     }
 }
