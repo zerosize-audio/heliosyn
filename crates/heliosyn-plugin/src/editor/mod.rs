@@ -75,19 +75,19 @@ const SCALE_PRESETS: [(&str, f32); 5] = [
     ("125%", 1.25),
 ];
 const SCALE_LABELS: [&str; 5] = ["50%", "62.5%", "75%", "100%", "125%"];
-pub(super) const OCTAVE_LABELS: [&str; 5] = ["32'", "16'", "8'", "4'", "2'"];
-pub(super) const LFO_WAVE_LABELS: [&str; 5] = ["SAW DN", "SAW UP", "TRI", "SQR", "S&H"];
+pub const OCTAVE_LABELS: [&str; 5] = ["32'", "16'", "8'", "4'", "2'"];
+pub const LFO_WAVE_LABELS: [&str; 5] = ["SAW DN", "SAW UP", "TRI", "SQR", "S&H"];
 /// Routing choices in the front panel's order; entry `n` is hardware index `n - 1`.
-pub(super) const ROUTING_SRC1_LABELS: [&str; 9] = [
+pub const ROUTING_SRC1_LABELS: [&str; 9] = [
     "OFF", "VCO1 SAW", "VCO1 PLS", "RCO1", "ENV1", "VCO1 KEY", "VCO1 PV", "NOISE", "LFO1",
 ];
-pub(super) const ROUTING_SRC2_LABELS: [&str; 9] = [
+pub const ROUTING_SRC2_LABELS: [&str; 9] = [
     "OFF", "VCO2 SAW", "VCO2 PLS", "RCO2", "ENV2", "VCO2 KEY", "VCO2 PV", "EXT IN", "LFO2",
 ];
-pub(super) const ROUTING_MOD_LABELS: [&str; 9] = [
+pub const ROUTING_MOD_LABELS: [&str; 9] = [
     "OFF", "CONST", "VCO1 SAW", "VCO2 PLS", "ENV1", "ENV2", "RCO1", "LFO1", "LFO2",
 ];
-pub(super) const ROUTING_DEST_LABELS: [&str; 9] = [
+pub const ROUTING_DEST_LABELS: [&str; 9] = [
     "OFF", "VCO1 FM", "VCO2 FM", "VCO1 PW", "VCO2 PW", "CUTOFF", "RESO", "VCF IN", "VCA AM",
 ];
 

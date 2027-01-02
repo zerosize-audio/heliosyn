@@ -8,6 +8,8 @@ Heliosyn is a VST3 and CLAP plugin, and an Audio Unit on macOS, that emulates th
 
 It isn't finished. The digital side runs the original code, but some analog settings, such as modulation strength and filter drive, are still estimates. Expect patches to come close to the hardware rather than match it.
 
+The [user guide](https://zerosize-audio.github.io/heliosyn/) explains every page and control.
+
 ## Why I made it
 
 I always wanted to own a SunSyn, but financially it was never an option for me. The synth has a lot of analog components, and I had no unit to measure, so I scaled the controls by ear rather than against a physical device.

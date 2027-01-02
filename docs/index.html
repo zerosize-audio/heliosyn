@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heliosyn user guide</title>
+<meta name="description" content="How Heliosyn works: getting the OS, every page and control, routing, scenes, patches and MIDI.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f5c28a'/%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='%2316110c' stroke-width='1.5'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%23a82012'/%3E%3C/svg%3E">
+<link rel="preload" href="help/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="help/help.css">
+<script src="help/help.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="own" href="#top">heliosyn <span>user guide</span></a>
+  <a href="https://github.com/zerosize-audio/heliosyn/releases/latest">download</a>
+</header>
+
+<div class="first" id="top">
+  <h1>heliosyn</h1>
+  <div class="say">
+    <p>An emulation of the JoMoX SunSyn. Eight voices, each with two analog oscillators, two wave oscillators and a filter made of four poles. Nearly everything can modulate everything else, at audio rate.</p>
+    <p>VST3 and CLAP for macOS, Windows and Linux. Audio Unit for macOS. Open source. The synth's OS isn't included: you get it from JoMoX's website.</p>
+  </div>
+</div>
+
+<div class="book">
+<nav class="index" aria-label="Contents">
+  <a href="#start"><i>1</i>start</a>
+  <a href="#front"><i>2</i>the front</a>
+  <a href="#path"><i>3</i>path</a>
+  <a href="#oscillators"><i>4</i>oscillators</a>
+  <a class="sub" href="#vco">vco</a>
+  <a class="sub" href="#rco">rco</a>
+  <a href="#filter"><i>5</i>filter</a>
+  <a class="sub" href="#scenes">scenes</a>
+  <a href="#movement"><i>6</i>movement</a>
+  <a class="sub" href="#envelopes">envelopes</a>
+  <a class="sub" href="#lfos">lfos</a>
+  <a class="sub" href="#arpeggiator">arpeggiator</a>
+  <a href="#routing"><i>7</i>routing</a>
+  <a class="sub" href="#controllers">controllers</a>
+  <a href="#random"><i>8</i>random</a>
+  <a href="#sat"><i>9</i>sat</a>
+  <a href="#xmod"><i>10</i>xmod</a>
+  <a href="#patches"><i>11</i>patches</a>
+  <a class="sub" href="#multi">multi</a>
+  <a href="#rom"><i>12</i>waves</a>
+  <a href="#setup"><i>13</i>setup</a>
+  <a href="#midi"><i>14</i>midi</a>
+  <a href="#shortcuts"><i>15</i>shortcuts</a>
+  <a href="#help"><i>16</i>help</a>
+</nav>
+
+<main>
+<section id="start">
+  <h2><i>1</i>start</h2>
+  <ol class="steps">
+    <li>Install the plugin and put Heliosyn on an instrument track.</li>
+    <li>Download OS 2.02 from <a href="https://www.jomox.de/product_details.php?lang=2&amp;category=2&amp;product_id=14">JoMoX's product page</a>, under Downloads.</li>
+    <li>Press <b>CHOOSE SUNOS_202.MID / .ZIP</b> and pick the file. The synth starts in under a second.</li>
+    <li>Play. Or press <b>AUDITION</b>, top right, to hear the patch without a keyboard.</li>
+    <li>Choose a <b>TYPE</b> on <b>HOME</b>, such as <b>BASS</b>. You get a new sound each time you press <b>RANDOM</b>.</li>
+  </ol>
+  <h3>Install</h3>
+  <p>The easy way is <a href="https://github.com/zerosize-audio/manager#install">Zerosize Audio Manager</a>, an app for macOS, Windows and Linux. Find Heliosyn in its list and press <b>INSTALL</b>. It puts the plugins where your DAW looks for them and offers each update.</p>
+  <p>Or do it by hand. Take the file for your system from the <a href="https://github.com/zerosize-audio/heliosyn/releases/latest">latest release</a>, and copy the format your DAW uses:</p>
+  <table class="keys">
+    <tr><th>macOS 11+</th><td><code>~/Library/Audio/Plug-Ins</code>, in <code>VST3</code>, <code>CLAP</code> or <code>Components</code></td></tr>
+    <tr><th>Windows</th><td><code>C:\Program Files\Common Files</code>, in <code>VST3</code> or <code>CLAP</code></td></tr>
+    <tr><th>Linux</th><td><code>~/.vst3</code> or <code>~/.clap</code></td></tr>
+  </table>
+  <p>Up to version 0.1.12 the plugin was called Sunbox. If you update by hand, delete the old <code>sunbox</code> plugins. Your projects, presets and OS file carry over.</p>
+  <h3>Factory presets and waves</h3>
+  <p>The plugin comes with waves of its own and no factory presets. JoMoX has both of theirs on the same page as the OS:</p>
+  <table class="keys">
+    <tr><th>Presets</th><td><code>Sun20FactPresets.mid</code>. Press <b>IMPORT</b> on <b>PATCHES</b>. It becomes a bank of 256 singles and 128 multis.</td></tr>
+    <tr><th>Waves</th><td><code>SunSyn20WaveSet.mid</code>. Press <b>LOAD WAVESET .MID / .BIN</b> on <b>ROM</b>. It fills wave banks 1 to 7.</td></tr>
+  </table>
+  <p>Load both. Many factory presets are built on the factory waves and sound wrong without them.</p>
+</section>
+
+<section id="front">
+  <h2><i>2</i>the front</h2>
+  <svg class="front" viewBox="0 0 1280 960" role="group" aria-label="The HOME page">
+    <rect class="s" style="fill:var(--ground)" x="1" y="1" width="1278" height="958" rx="8"/>
+    <rect class="s" x="1" y="1" width="1278" height="59" rx="8"/>
+    <rect class="s" x="1" y="880" width="1278" height="79" rx="8"/>
+    <text x="40" y="36" font-size="16" text-anchor="start" style="fill:var(--ink)">HELIOSYN</text>
+    <text x="195" y="36" font-size="14" text-anchor="start">PROG A·001</text>
+    <text x="340" y="36" font-size="14" text-anchor="start">VOICES 4/8</text>
+    <text x="483" y="36" font-size="14" text-anchor="start">RUNNING</text>
+    <rect class="d" x="918" y="12" width="75" height="36" rx="4"/>
+    <text x="955.5" y="35" font-size="13" text-anchor="middle">INIT</text>
+    <rect class="d" x="1006" y="12" width="134" height="36" rx="18"/>
+    <text x="1073" y="35" font-size="13" text-anchor="middle">AUDITION</text>
+    <rect class="d" x="1153" y="12" width="86" height="36" rx="4"/>
+    <text x="1196" y="35" font-size="13" text-anchor="middle">PANIC</text>
+    <text x="190" y="106" font-size="13" text-anchor="middle">BANK A</text>
+    <text x="190" y="212" font-size="112" text-anchor="middle" style="fill:var(--ink)">001</text>
+    <path class="d" d="M48 162l-8 11 8 11M332 162l8 11-8 11"/>
+    <text x="518" y="150" font-size="50" text-anchor="start" style="fill:var(--ink);font-family:var(--sans)">Init Single</text>
+    <text x="518" y="191" font-size="13" text-anchor="start">SINGLE · MODIFIED</text>
+    <text x="518" y="231" font-size="13" text-anchor="start">AMOUNT</text>
+    <path class="d" d="M594 226H870"/>
+    <circle class="dot" cx="870" cy="226" r="7"/>
+    <rect class="d" x="950" y="209" width="154" height="35" rx="4"/>
+    <text x="1027" y="231" font-size="14" text-anchor="middle" style="fill:var(--ink)">RANDOM</text>
+    <rect class="d" x="1118" y="209" width="95" height="35" rx="4"/>
+    <text x="1165" y="231" font-size="13" text-anchor="middle">UNDO</text>
+    <text x="518" y="283" font-size="13" text-anchor="start">TYPE</text>
+    <rect class="d" x="594" y="261" width="275" height="35" rx="4"/>
+    <text x="610" y="283" font-size="14" text-anchor="start">SYNTH</text>
+    <path class="d" d="M844 275l6 8 6-8"/>
+    <text x="927" y="283" font-size="13" text-anchor="start">SCOPE</text>
+    <text x="998" y="283" font-size="13" text-anchor="start">ALL   OSC   FILTER   MOD</text>
+    <circle class="d" cx="94" cy="414" r="29"/>
+    <circle class="dot" cx="94" cy="414" r="6"/>
+    <text x="140" y="408" font-size="15" text-anchor="start" style="fill:var(--ink)">VCO 1</text>
+    <text x="140" y="431" font-size="12" text-anchor="start">16'</text>
+    <circle class="d" cx="360" cy="414" r="29"/>
+    <circle class="dot" cx="360" cy="414" r="6"/>
+    <text x="406" y="408" font-size="15" text-anchor="start" style="fill:var(--ink)">VCO 2</text>
+    <text x="406" y="431" font-size="12" text-anchor="start">16'</text>
+    <circle class="d" cx="94" cy="508" r="29"/>
+    <circle class="dot" cx="94" cy="508" r="6"/>
+    <text x="140" y="502" font-size="15" text-anchor="start" style="fill:var(--ink)">RCO 1</text>
+    <text x="140" y="525" font-size="12" text-anchor="start">B1 #003</text>
+    <circle class="d" cx="360" cy="508" r="29"/>
+    <circle class="dot" cx="360" cy="508" r="6"/>
+    <text x="406" y="502" font-size="15" text-anchor="start" style="fill:var(--ink)">RCO 2</text>
+    <text x="406" y="525" font-size="12" text-anchor="start">B1 #003</text>
+    <path class="d" d="M668 440H796M854 440H982M1040 440H1168"/>
+    <circle class="d" cx="639" cy="440" r="29"/>
+    <circle class="dot" cx="639" cy="440" r="6"/>
+    <text x="639" y="497" font-size="15" text-anchor="middle" style="fill:var(--ink)">MIX</text>
+    <circle class="d" cx="825" cy="440" r="29"/>
+    <circle class="dot" cx="825" cy="440" r="6"/>
+    <text x="825" y="497" font-size="15" text-anchor="middle" style="fill:var(--ink)">4-POLE MORPH</text>
+    <circle class="d" cx="1011" cy="440" r="29"/>
+    <circle class="dot" cx="1011" cy="440" r="6"/>
+    <text x="1011" y="497" font-size="15" text-anchor="middle" style="fill:var(--ink)">VCA</text>
+    <circle class="d" cx="1197" cy="440" r="29"/>
+    <circle class="dot" cx="1197" cy="440" r="6"/>
+    <text x="1197" y="497" font-size="15" text-anchor="middle" style="fill:var(--ink)">OUT</text>
+    <path class="d" d="M50 595H1230"/>
+    <circle class="d" cx="123.75" cy="709" r="56"/>
+    <circle class="dot" cx="141.121" cy="655.762" r="5"/>
+    <text x="123.75" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">72</text>
+    <text x="123.75" y="636" font-size="12" text-anchor="middle">E1</text>
+    <text x="123.75" y="788" font-size="13" text-anchor="middle">CUTOFF</text>
+    <circle class="d" cx="271.25" cy="709" r="56"/>
+    <circle class="dot" cx="231.652" cy="748.598" r="5"/>
+    <text x="271.25" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">0</text>
+    <text x="271.25" y="636" font-size="12" text-anchor="middle">E2</text>
+    <text x="271.25" y="788" font-size="13" text-anchor="middle">RESO</text>
+    <circle class="d" cx="418.75" cy="709" r="56"/>
+    <circle class="dot" cx="379.152" cy="748.598" r="5"/>
+    <text x="418.75" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">0</text>
+    <text x="418.75" y="636" font-size="12" text-anchor="middle">E3</text>
+    <text x="418.75" y="788" font-size="13" text-anchor="middle">MORPH</text>
+    <circle class="d" cx="566.25" cy="709" r="56"/>
+    <circle class="dot" cx="523.376" cy="672.974" r="5"/>
+    <text x="566.25" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">40</text>
+    <text x="566.25" y="636" font-size="12" text-anchor="middle">E4</text>
+    <text x="566.25" y="788" font-size="13" text-anchor="middle">ENV AMT</text>
+    <circle class="d" cx="713.75" cy="709" r="56"/>
+    <circle class="dot" cx="674.152" cy="748.598" r="5"/>
+    <text x="713.75" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">0</text>
+    <text x="713.75" y="636" font-size="12" text-anchor="middle">E5</text>
+    <text x="713.75" y="788" font-size="13" text-anchor="middle">ATTACK</text>
+    <circle class="d" cx="861.25" cy="709" r="56"/>
+    <circle class="dot" cx="862.289" cy="653.01" r="5"/>
+    <text x="861.25" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">64</text>
+    <text x="861.25" y="636" font-size="12" text-anchor="middle">E6</text>
+    <text x="861.25" y="788" font-size="13" text-anchor="middle">DECAY</text>
+    <circle class="d" cx="1008.75" cy="709" r="56"/>
+    <circle class="dot" cx="969.152" cy="748.598" r="5"/>
+    <text x="1008.75" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">0</text>
+    <text x="1008.75" y="636" font-size="12" text-anchor="middle">E7</text>
+    <text x="1008.75" y="788" font-size="13" text-anchor="middle">RELEASE</text>
+    <circle class="d" cx="1156.25" cy="709" r="56"/>
+    <circle class="dot" cx="1195.85" cy="748.598" r="5"/>
+    <text x="1156.25" y="717" font-size="23" text-anchor="middle" style="fill:var(--ink)">127</text>
+    <text x="1156.25" y="636" font-size="12" text-anchor="middle">E8</text>
+    <text x="1156.25" y="788" font-size="13" text-anchor="middle">VOLUME</text>
+    <text x="98" y="929" font-size="13" text-anchor="middle" style="fill:var(--ink)">HOME</text>
+    <text x="197" y="929" font-size="13" text-anchor="middle">VCO</text>
+    <text x="295" y="929" font-size="13" text-anchor="middle">RCO</text>
+    <text x="395" y="929" font-size="13" text-anchor="middle">FILTER</text>
+    <text x="493" y="929" font-size="13" text-anchor="middle">ENV/LFO</text>
+    <text x="591" y="929" font-size="13" text-anchor="middle">ROUTING</text>
+    <text x="690" y="929" font-size="13" text-anchor="middle">XMOD</text>
+    <text x="789" y="929" font-size="13" text-anchor="middle">SAT</text>
+    <text x="887" y="929" font-size="13" text-anchor="middle">PATCHES</text>
+    <text x="985" y="929" font-size="13" text-anchor="middle">ROM</text>
+    <text x="1084" y="929" font-size="13" text-anchor="middle">ANALYZER</text>
+    <text x="1183" y="929" font-size="13" text-anchor="middle">SETUP</text>
+    <path class="d" d="M1264 950l8-8M1256 950l16-16"/>
+    <a href="#f1" aria-label="1, Steps through all patches of all banks"><circle cx="390" cy="173" r="17"/><text x="390" y="179">1</text></a>
+    <a href="#f2" aria-label="2, The patch"><circle cx="800" cy="133" r="17"/><text x="800" y="139">2</text></a>
+    <a href="#f3" aria-label="3, RANDOM"><circle cx="1216" cy="262" r="17"/><text x="1216" y="268">3</text></a>
+    <a href="#f4" aria-label="4, TYPE and SCOPE"><circle cx="900" cy="324" r="17"/><text x="900" y="330">4</text></a>
+    <a href="#f5" aria-label="5, The sources"><circle cx="227" cy="461" r="17"/><text x="227" y="467">5</text></a>
+    <a href="#f6" aria-label="6, The signal path"><circle cx="918" cy="395" r="17"/><text x="918" y="401">6</text></a>
+    <a href="#f7" aria-label="7, Eight knobs"><circle cx="640" cy="640" r="17"/><text x="640" y="646">7</text></a>
+    <a href="#f8" aria-label="8, The state of the synth"><circle cx="640" cy="31" r="17"/><text x="640" y="37">8</text></a>
+    <a href="#f9" aria-label="9, INIT, AUDITION and PANIC"><circle cx="1079" cy="80" r="17"/><text x="1079" y="86">9</text></a>
+    <a href="#f10" aria-label="10, The pages"><circle cx="640" cy="862" r="17"/><text x="640" y="868">10</text></a>
+    <a href="#f11" aria-label="11, The corner"><circle cx="1228" cy="880" r="17"/><text x="1228" y="886">11</text></a>
+  </svg>
+  <ol class="legend">
+    <li id="f1"><i>1</i><span>The patch number. The arrows step through all your banks in order.</span></li>
+    <li id="f2"><i>2</i><span>The name of the patch, and whether you changed it since it was loaded.</span></li>
+    <li id="f3"><i>3</i><span><b>RANDOM</b> makes a new sound. <b>AMOUNT</b> is how far it goes, <b>UNDO</b> takes it back.</span></li>
+    <li id="f4"><i>4</i><span><b>TYPE</b> is what it makes. <b>SCOPE</b> limits it to one part of the patch.</span></li>
+    <li id="f5"><i>5</i><span>The four oscillators of a voice. Click one to open its page.</span></li>
+    <li id="f6"><i>6</i><span>The way the sound takes. Click a stage to open the page where it is set.</span></li>
+    <li id="f7"><i>7</i><span>The eight main knobs. <b>ATTACK</b> and <b>DECAY</b> are those of envelope 1, which moves the filter. <b>RELEASE</b> is that of envelope 2, which sets the volume.</span></li>
+    <li id="f8"><i>8</i><span>The program, the voices that sound, and how many times faster than needed your computer runs the synth. Below 1 it can't keep up.</span></li>
+    <li id="f9"><i>9</i><span><b>INIT</b> starts from a plain patch. <b>AUDITION</b> plays a chord. <b>PANIC</b> stops every note.</span></li>
+    <li id="f10"><i>10</i><span>The pages. Each part of the synth has its own.</span></li>
+    <li id="f11"><i>11</i><span>Drag the corner to resize, from 50 to 160 %. Double-click it for 62.5 %.</span></li>
+  </ol>
+</section>
+
+<section id="path">
+  <h2><i>3</i>path</h2>
+  <p class="lead">Every note gets a voice of its own, with its own oscillators, filter and envelopes. There are eight.</p>
+  <div class="scroll"><svg class="path" viewBox="0 0 1000 300" role="img" aria-label="VCO 1, VCO 2, RCO 1, RCO 2 and noise go into the mixer, then through the filter, the VCA and the saturator to the output. Envelope 1 moves the filter and envelope 2 the VCA."><path d="M110 30H150V130H200"/><path d="M110 80H150V130H200"/><path d="M110 130H150V130H200"/><path d="M110 180H150V130H200"/><path d="M110 230H150V130H200"/><path d="M290 130H360M460 130H530M620 130H690M780 130H850"/><path class="hot" d="M410 220V150M575 220V150"/><rect x="20" y="10" width="90" height="40" rx="4"/><text x="65" y="35">VCO 1</text><rect x="20" y="60" width="90" height="40" rx="4"/><text x="65" y="85">VCO 2</text><rect x="20" y="110" width="90" height="40" rx="4"/><text x="65" y="135">RCO 1</text><rect x="20" y="160" width="90" height="40" rx="4"/><text x="65" y="185">RCO 2</text><rect x="20" y="210" width="90" height="40" rx="4"/><text x="65" y="235">NOISE</text><rect x="200" y="110" width="90" height="40" rx="4"/><text x="245" y="135">MIX</text><rect x="360" y="110" width="100" height="40" rx="4"/><text x="410" y="135">FILTER</text><rect x="530" y="110" width="90" height="40" rx="4"/><text x="575" y="135">VCA</text><rect x="690" y="110" width="90" height="40" rx="4"/><text x="735" y="135">SAT</text><rect x="850" y="110" width="90" height="40" rx="4"/><text x="895" y="135">OUT</text><rect x="360" y="220" width="100" height="40" rx="4"/><text x="410" y="245">ENV 1</text><rect x="530" y="220" width="90" height="40" rx="4"/><text x="575" y="245">ENV 2</text></svg></div>
+  <p>The red lines are always there: envelope 1 opens the filter, and envelope 2 shapes the volume. Everything else that moves, you connect yourself on <a href="#routing">ROUTING</a>.</p>
+  <p>The plugin has one stereo output. The external input of the hardware isn't there yet, so <b>EXT IN</b> is silent unless a route of <a href="#xmod">XMOD</a> feeds it.</p>
+</section>
+
+<div class="part" id="oscillators">
+  <h2><i>4</i>oscillators</h2>
+</div>
+
+<section id="vco">
+  <h2>vco</h2>
+  <div class="about">
+    <p class="lead">Two analog oscillators, each with a saw and a pulse. They are never quite still, and never quite alike.</p>
+    <p><b>SAW</b> and <b>PULSE</b> can both be on. With both off, the oscillator is silent in the mix.</p>
+    <p>For a hard lead, turn on <b>HARD SYNC</b> and move <b>VCO 2 TUNE</b>: the pitch stays, and the tone changes.</p>
+  </div>
+  <table class="range">
+    <tr><th>OCTAVE</th><td>32', 16', 8', 4', 2'</td><td>The range of each VCO.</td></tr>
+    <tr><th>RESTART</th><td>on, off</td><td>VCO 1 starts at the same point of its wave with every note. It makes basses and drums tighter.</td></tr>
+    <tr><th>HARD SYNC</th><td>on, off</td><td>VCO 2 starts over each time VCO 1 completes a cycle.</td></tr>
+    <tr><th>VCO 1 PW, VCO 2 PW</th><td>0 to 100 %</td><td>The width of the pulse. 50 % is a square.</td></tr>
+    <tr><th>VCO 2 TUNE</th><td>+0 to +15 ST</td><td>VCO 2 above VCO 1, in semitones.</td></tr>
+    <tr><th>VCO 2 DETUNE</th><td>0 to 127</td><td>A small difference in pitch, so that the two beat against each other.</td></tr>
+  </table>
+  <h3>Mixer</h3>
+  <p><b>VCO 1 LV</b>, <b>VCO 2 LV</b>, <b>RCO 1 LV</b>, <b>RCO 2 LV</b> and <b>NOISE LV</b> set what goes into the filter. High levels drive it. <b>PINK NOISE</b> is softer; with it off, the noise is white. <b>EXT IN LV</b> does nothing yet.</p>
+  <h3>Keys</h3>
+  <p>These are switches of the OS, with its own short names. This is what they do in OS 2.02:</p>
+  <table class="keys">
+    <tr><th>PO CYC</th><td>Polyphonic. Each new note takes the next of the eight voices.</td></tr>
+    <tr><th>PO FIX</th><td>One note at a time, played by all eight voices together. Loud and thick.</td></tr>
+    <tr><th>MO RTR</th><td>One note at a time, with one voice.</td></tr>
+    <tr><th>MO LEG</th><td>Like <b>PO FIX</b>: one note, eight voices.</td></tr>
+  </table>
+  <p>In the last three, a note ends when you let go of the key you pressed last, even if you still hold another.</p>
+  <h3>Glide</h3>
+  <p><b>GLIDE</b> switches it on and <b>GLIDE TIME</b> sets how long a note takes to slide to the next. <b>NORMAL</b> and <b>FINGER</b> play the same in this OS. <b>AUTO</b> and <b>GLISS</b> stay on the same voice when you play single notes in <b>PO CYC</b>, and hold on to the first key in <b>MO RTR</b>.</p>
+</section>
+
+<section id="rco">
+  <h2>rco</h2>
+  <div class="about">
+    <p class="lead">Two digital oscillators that read waves from memory: one wave over and over, or a run through many.</p>
+    <p>There are eight banks with 252 waves each. Both oscillators read from the same bank.</p>
+    <p>With <b>LOOP</b> at <b>01/01</b> an oscillator stays on its wave. Turn it up and it runs on through the waves that follow, and the tone moves by itself.</p>
+  </div>
+  <table class="range">
+    <tr><th>WAVE BANK</th><td>B1 to B8</td><td>The bank for both. The built-in ones are described on the page, such as organs in B5.</td></tr>
+    <tr><th>OCT</th><td>-1, 0, +1</td><td>The range of the oscillator.</td></tr>
+    <tr><th>WAVE</th><td>#001 to #252</td><td>The wave it plays, or starts from.</td></tr>
+    <tr><th>LOOP</th><td>01/01 to 16/16</td><td>How far it runs: blocks of 16 waves, and waves of each block. <b>16/16</b> plays the whole bank, like a sample.</td></tr>
+    <tr><th>FINE</th><td>-128 to +127</td><td>Tuning in 16ths of a semitone, so up to 8 semitones each way.</td></tr>
+    <tr><th>LV</th><td>0 to 127</td><td>The same level as in the mixer.</td></tr>
+    <tr><th>RCO 1-&gt;2 FM</th><td>0 to 250</td><td>RCO 1 bends the pitch of RCO 2. A little is rough, a lot is metal and bells.</td></tr>
+    <tr><th>SAMPLE START</th><td>#001 to #252</td><td>Moves the point where a note starts.</td></tr>
+    <tr><th>LOOP START</th><td>#001 to #252</td><td>Moves the point where a run goes back to. You hear it once <b>LOOP</b> is above <b>01/01</b> and the run has come round.</td></tr>
+    <tr><th>FINE LOOP</th><td>0 to 255</td><td>Goes to the OS, but makes no difference you can hear.</td></tr>
+  </table>
+  <p>To put in waves of your own, press <b>OPEN ROM BUILDER</b>, or go to <a href="#rom">ROM</a>.</p>
+</section>
+
+<section id="filter">
+  <h2><i>5</i>filter</h2>
+  <div class="about">
+    <p class="lead">Four simple filters in a row. Each one cuts highs or lows, and each can sit at a pitch of its own.</p>
+    <p>All four on <b>LP</b> is the classic synth filter. Two on <b>LP</b> and two on <b>HP</b> let a band through. Three against one is somewhere between.</p>
+    <p><b>POLE 1</b> to <b>POLE 4</b> move a pole away from <b>CUTOFF</b>. The further they are apart, the flatter the slope and the milder the resonance.</p>
+  </div>
+  <div class="toy" data-type="filter"></div>
+  <table class="range">
+    <tr><th>CUTOFF</th><td>0 to 127</td><td>Where the filter works.</td></tr>
+    <tr><th>RESONANCE</th><td>0 to 127</td><td>Lifts what is at the cutoff. Near the top the filter whistles by itself.</td></tr>
+    <tr><th>MODE</th><td>2-POLE (12DB), 4-POLE (24DB)</td><td>After how many poles the sound is taken out.</td></tr>
+    <tr><th>POLE 1 to POLE 4</th><td>0 to 127</td><td>How far up each pole is moved. Its switch makes it <b>LP</b> or <b>HP</b>.</td></tr>
+    <tr><th>ENV 1 AMT</th><td>0 to 127</td><td>How much envelope 1 opens the filter.</td></tr>
+    <tr><th>KEY TRACK</th><td>0 to 127</td><td>How much the filter follows the keys, so that high notes stay as bright as low ones.</td></tr>
+    <tr><th>MORPH</th><td>0 to 127</td><td>From one scene to the other, below.</td></tr>
+  </table>
+</section>
+
+<section id="scenes">
+  <h2>scenes</h2>
+  <p class="lead">Two settings of the filter, and one knob between them.</p>
+  <ol class="steps">
+    <li>Set the filter the way you want it to start.</li>
+    <li>Press <b>REC SCENE 1</b>.</li>
+    <li>Change it. Press <b>REC SCENE 2</b>.</li>
+    <li>Turn <b>MORPH</b>. Fully left is scene 1, fully right is scene 2.</li>
+    <li>Press <b>STORE</b> on <b>PATCHES</b> to keep both with the patch.</li>
+  </ol>
+  <p style="margin-top:32px">A scene holds the cutoff, the resonance, the four poles and their switches, <b>ENV 1 AMT</b>, and the attack, decay and sustain of envelope 1. A pole that is <b>LP</b> in one and <b>HP</b> in the other switches halfway.</p>
+  <p>The hardware forgets its scenes when you load a preset. Here they stay with the patch, in banks, projects and exported files. Scenes work in <b>SINGLE</b> mode only.</p>
+</section>
+
+<div class="part" id="movement">
+  <h2><i>6</i>movement</h2>
+</div>
+
+<section id="envelopes">
+  <h2>envelopes</h2>
+  <p class="lead">Envelope 1 opens the filter. Envelope 2 is the volume of the note.</p>
+  <table class="range">
+    <tr><th>ATT</th><td>0 to 127</td><td>The time to rise to the top.</td></tr>
+    <tr><th>DEC</th><td>0 to 127</td><td>The time to fall to the sustain level.</td></tr>
+    <tr><th>SUS</th><td>0 to 127</td><td>The level while you hold the key.</td></tr>
+    <tr><th>REL</th><td>0 to 127</td><td>The time to fall to nothing after you let go.</td></tr>
+    <tr><th>INVERT</th><td>on, off</td><td>Turns envelope 1 upside down, so that it closes the filter.</td></tr>
+    <tr><th>VCA AMT</th><td>0 to 127</td><td>How much envelope 2 opens the volume. At 0 you hear only what <a href="#routing">ROUTING</a> sends to the VCA.</td></tr>
+  </table>
+</section>
+
+<section id="lfos">
+  <h2>lfos</h2>
+  <div class="about">
+    <p class="lead">Two slow oscillators to move things with. They do nothing until you send them somewhere on ROUTING.</p>
+    <p><b>CLK</b> doesn't lock the speed to the tempo. It starts the LFO over on each note length you choose, and in between it runs at its own speed. Try it below: the same wave, free on the left and restarted on the right.</p>
+    <p>The LFOs reach up to about 116 Hz, high enough to hear as a tone.</p>
+  </div>
+  <div class="toy" data-type="lfo"></div>
+  <table class="range">
+    <tr><th>SHAPE</th><td>SAW DN, SAW UP, TRI, SQR, S&amp;H</td><td>The form of the wave. <b>S&amp;H</b> jumps to a random level each cycle.</td></tr>
+    <tr><th>SPEED</th><td>0 to 127</td><td>How fast. With <b>FAST</b> off it tops out at about 3.6 Hz.</td></tr>
+    <tr><th>DELAY</th><td>0 to 127</td><td>The LFO waits after the note, up to 5 seconds. It needs <b>KEY</b>, because it counts from the note.</td></tr>
+    <tr><th>KEY</th><td>on, off</td><td>Starts the LFO over with each note.</td></tr>
+    <tr><th>FAST</th><td>on, off</td><td>The high range of <b>SPEED</b>.</td></tr>
+    <tr><th>CLK</th><td>on, off</td><td>Starts the LFO over in time with your DAW.</td></tr>
+    <tr><th>RESTART EVERY</th><td>1/32 to 256 CLK</td><td>The note length for <b>CLK</b>, the same for both LFOs.</td></tr>
+  </table>
+  <h3>Pan</h3>
+  <p><b>PAN LFO</b> is a third LFO that only moves the voices between left and right. At 0 it stands still. <b>PAN/STEREO</b> then sets where they stand: every other voice goes to the left, and the ones between go to the right. At 0 all are in the middle.</p>
+</section>
+
+<section id="arpeggiator">
+  <h2>arpeggiator</h2>
+  <p class="lead">Plays the keys you hold one after another, in time with your DAW.</p>
+  <table class="range">
+    <tr><th>ON</th><td>on, off</td><td>It steps at the song's tempo, also while the song is stopped.</td></tr>
+    <tr><th>LATCH</th><td>on, off</td><td>Keeps playing after you let go. New keys join in, up to eight.</td></tr>
+    <tr><th>CHORD</th><td>on, off</td><td>Plays all held keys at once on each step.</td></tr>
+    <tr><th>STEP</th><td>1/32, 1/16, 1/16 D, 1/8, 1/8 D, 1/4, 1/2</td><td>How long a step is. D is dotted.</td></tr>
+    <tr><th>OCTAVES</th><td>1 to 4</td><td>How many octaves it runs through.</td></tr>
+    <tr><th>DIRECTION</th><td>UP, DOWN, UP/DN</td><td>The way through the octaves. The keys themselves come in the order you pressed them.</td></tr>
+    <tr><th>SCHEME</th><td>0 to 63</td><td>Other orders of the octaves. You hear it best with 3 or 4 of them.</td></tr>
+  </table>
+  <p>The arpeggiator belongs to the project, not to the patch. Change the sound and it keeps going.</p>
+</section>
+
+<section id="routing">
+  <h2><i>7</i>routing</h2>
+  <div class="about">
+    <p class="lead">Four cables with a multiplier. Most of the synth's character comes from here.</p>
+    <p>Each element adds two sources, multiplies them by a modifier, and sends the result to a destination: <b>(SOURCE 1 + SOURCE 2) × MODIFIER × AMOUNT</b>.</p>
+    <p>All of it runs at audio rate. So a source can be an LFO for a slow sweep, or an oscillator for FM and ring modulation.</p>
+  </div>
+  <div class="toy" data-type="routing"></div>
+  <div class="routes">
+    <div><h3>source 1</h3><ul><li>OFF</li><li>VCO1 SAW</li><li>VCO1 PLS</li><li>RCO1</li><li>ENV1</li><li>VCO1 KEY</li><li>VCO1 PV</li><li>NOISE</li><li>LFO1</li></ul></div>
+    <div><h3>source 2</h3><ul><li>OFF</li><li>VCO2 SAW</li><li>VCO2 PLS</li><li>RCO2</li><li>ENV2</li><li>VCO2 KEY</li><li>VCO2 PV</li><li>EXT IN</li><li>LFO2</li></ul></div>
+    <div><h3>modifier</h3><ul><li>OFF</li><li>CONST</li><li>VCO1 SAW</li><li>VCO2 PLS</li><li>ENV1</li><li>ENV2</li><li>RCO1</li><li>LFO1</li><li>LFO2</li></ul></div>
+    <div><h3>destination</h3><ul><li>OFF</li><li>VCO1 FM</li><li>VCO2 FM</li><li>VCO1 PW</li><li>VCO2 PW</li><li>CUTOFF</li><li>RESO</li><li>VCF IN</li><li>VCA AM</li></ul></div>
+  </div>
+  <table class="keys">
+    <tr><th>CONST</th><td>No modifier: the sources go through as they are. An element with its modifier on <b>OFF</b> is silent.</td></tr>
+    <tr><th>KEY</th><td>The pitch of the note, as a level that rises with it.</td></tr>
+    <tr><th>PV</th><td>The VCO of the previous voice. Voice 2 hears voice 1, voice 3 hears voice 2, and voice 1 hears voice 8. What you get depends on what you played before.</td></tr>
+    <tr><th>VCF IN</th><td>The sound goes into the filter along with the mix. Two oscillators multiplied here are a ring modulator.</td></tr>
+    <tr><th>VCA AM</th><td>Straight to the volume. Without an envelope as modifier you hear it even when no key is held, as on the hardware.</td></tr>
+  </table>
+  <h3>Try this</h3>
+  <table class="keys">
+    <tr><th>Vibrato</th><td><b>LFO1</b> × <b>CONST</b> to <b>VCO1 FM</b>, amount low.</td></tr>
+    <tr><th>Growl</th><td><b>VCO2 SAW</b> × <b>CONST</b> to <b>CUTOFF</b>. Move <b>VCO 2 TUNE</b>.</td></tr>
+    <tr><th>Bell</th><td><b>VCO2 PLS</b> × <b>ENV1</b> to <b>VCO1 FM</b>, with a short decay.</td></tr>
+    <tr><th>Ring</th><td><b>VCO1 SAW</b> × <b>VCO2 PLS</b> to <b>VCF IN</b>, with the mixer turned down.</td></tr>
+  </table>
+  <p><b>FAST MODULATION</b> in <a href="#setup">setup</a> makes strong modulation by oscillators and noise more exact.</p>
+</section>
+
+<section id="controllers">
+  <h2>controllers</h2>
+  <p class="lead">What your hands do, sent to any of 32 voltages inside the voice.</p>
+  <p><b>MIDI CONTROLLERS</b> has four slots, <b>CTRL 1</b> to <b>CTRL 4</b>. <b>VELOCITY MATRIX</b> has eight, for how hard you hit the key. Both are on <b>ROUTING</b>.</p>
+  <table class="range">
+    <tr><th>MIDI SOURCE</th><td>CC 000 to 127, AFTER, PITCH, PRESS</td><td>What moves it: a controller, aftertouch, the pitch wheel or key pressure. Only in <b>CTRL</b>.</td></tr>
+    <tr><th>DESTINATION</th><td>32 voltages</td><td>See the list below.</td></tr>
+    <tr><th>CURVE</th><td>LIN, LOG, EXP1, EXP2</td><td>How it responds over its range.</td></tr>
+    <tr><th>AMOUNT</th><td>-128 to +127</td><td>How much, and which way.</td></tr>
+  </table>
+  <table class="keys">
+    <tr><th>VC1PI VC2PI RC1PI RC2PI</th><td>Pitch of the VCOs and RCOs</td></tr>
+    <tr><th>VC1PW VC2PW</th><td>Pulse width</td></tr>
+    <tr><th>VC1LV VC2LV NOILV RC1LV RC2LV</th><td>Levels in the mixer</td></tr>
+    <tr><th>E1ATT E1DEC E1SUS E1REL</th><td>Envelope 1</td></tr>
+    <tr><th>E2ATT E2DEC E2SUS E2REL</th><td>Envelope 2</td></tr>
+    <tr><th>CUTOF RESON KYTRC FEAMT</th><td>Cutoff, resonance, key track and envelope amount of the filter</td></tr>
+    <tr><th>POLE1 POLE2 POLE3 POLE4</th><td>The four poles</td></tr>
+    <tr><th>VEAMT</th><td>Envelope 2 to the volume</td></tr>
+    <tr><th>R1AMT R2AMT R3AMT R4AMT</th><td>The amounts of the routing elements</td></tr>
+  </table>
+</section>
+
+<section id="random">
+  <h2><i>8</i>random</h2>
+  <div class="about">
+    <p class="lead">A small neural network that runs on your computer and has learned what good sounds on this synth are like.</p>
+    <p>It learned from patches that were found by playing the emulated synth and measuring what came out. No factory presets were used.</p>
+    <p>It knows the built-in waves. With other waves its sounds come out different.</p>
+  </div>
+  <table class="range">
+    <tr><th>TYPE</th><td>16 types</td><td>Picking one makes a sound of it at once.</td></tr>
+    <tr><th>AMOUNT</th><td>0 to 100 %</td><td>How far the patch moves. At 100 % it is a new sound, at 20 % a variation of yours.</td></tr>
+    <tr><th>SCOPE</th><td>ALL, OSC, FILTER, MOD</td><td>The part that changes. <b>OSC</b> is the oscillators and noise, <b>MOD</b> the envelopes, LFOs and routings.</td></tr>
+    <tr><th>UNDO</th><td>32 steps</td><td>Back to the patch as it was.</td></tr>
+  </table>
+  <table class="keys">
+    <tr><th>Melodic</th><td><b>SYNTH</b> <b>BASS</b> <b>PAD</b> <b>LEAD</b> <b>KEYS</b> <b>SEQUENCE</b></td></tr>
+    <tr><th>Drums</th><td><b>KICK</b> <b>SNARE</b> <b>HAT</b> <b>CYMBAL</b> <b>PERCUSSION</b></td></tr>
+    <tr><th>Texture</th><td><b>SFX</b> <b>AMBIENT</b> <b>EXPERIMENTAL</b> <b>ATONAL</b> <b>WEIRD</b></td></tr>
+  </table>
+  <p>The volume, saturator, arpeggiator, MIDI controllers and pan stay as they are. A new filter replaces your <a href="#scenes">scenes</a>.</p>
+</section>
+
+<section id="sat">
+  <h2><i>9</i>sat</h2>
+  <div class="about">
+    <p class="lead">A saturator behind the synth. The hardware has nothing like it, so it is off until you switch it on.</p>
+    <p>Turn <b>DRIVE</b> as far as you like. The plugin works out what the curve takes away and gives it back, so the loudness stays about the same.</p>
+    <p>The settings belong to the project and stay when you change the patch.</p>
+  </div>
+  <div class="toy" data-type="sat"></div>
+  <table class="keys">
+    <tr><th>POLYSAT</th><td>Adds only harmonics there is room for, so nothing folds back into the sound. The picture above is this one.</td></tr>
+    <tr><th>TANH</th><td>The classic soft curve. It gets dirtier the harder you drive it.</td></tr>
+    <tr><th>TANH 3-BAND</th><td>Lows, mids and highs apart, split at 300 Hz and 2.5 kHz. A loud bass leaves the treble alone.</td></tr>
+  </table>
+  <table class="range">
+    <tr><th>DRIVE</th><td>0 to 36 dB</td><td>How hard the sound hits the curve.</td></tr>
+    <tr><th>ODD</th><td>0 to 100 %</td><td>How strong the odd harmonics are. Only for <b>POLYSAT</b>.</td></tr>
+    <tr><th>EVEN</th><td>-100 to 100 %</td><td>Adds even harmonics, which sound warmer. Only for <b>POLYSAT</b>.</td></tr>
+    <tr><th>KEEP LOWS</th><td>OFF to 1000 Hz</td><td>Everything below stays clean. Only for <b>POLYSAT</b>.</td></tr>
+    <tr><th>MIX</th><td>0 to 100 %</td><td>From the clean sound to the saturated one.</td></tr>
+    <tr><th>OUTPUT</th><td>-24 to 24 dB</td><td>The level behind it.</td></tr>
+    <tr><th>KNEE</th><td>SOFT, MEDIUM, HARD</td><td>How sharply the curve bends. Only for <b>POLYSAT</b>.</td></tr>
+  </table>
+  <p><b>MID/SIDE</b> gives the middle and the sides a set of knobs each. The <b>OUTPUT</b> of the side is then a width control. Many patches are mono, and the page says so when there is no side.</p>
+  <p>While it is on, it adds 1 to 3 ms of delay, which it reports to your DAW.</p>
+</section>
+
+<section id="xmod">
+  <h2><i>10</i>xmod</h2>
+  <div class="about">
+    <p class="lead">Cables between synths. Everything here can move other plugins, and they can move everything here.</p>
+    <p>The page shows every synth with <a href="https://github.com/zerosize-audio/mod">XMOD</a> that runs on this computer, also in another DAW, and every other Heliosyn.</p>
+    <p>Press <b>+ ROUTE</b> and choose a source and a destination. What arrives is added to the knob and doesn't move it.</p>
+  </div>
+  <table class="keys">
+    <tr><th>Sends</th><td><b>LFO 1</b>, <b>LFO 2</b>, <b>ENV 1</b>, <b>ENV 2</b> and both <b>KEY</b> levels, of the last voice played. The VCOs, RCOs and <b>NOISE</b>, of all voices together.</td></tr>
+    <tr><th>Takes</th><td>Cutoff, resonance, poles, pitches, widths, levels, envelope times, LFO speeds and delays, routing amounts, pan and volume.</td></tr>
+    <tr><th>AUDIO IN</th><td>Sound from another synth, into the filter.</td></tr>
+    <tr><th>EXT IN</th><td>Sound from another synth, as the routing source of that name.</td></tr>
+    <tr><th>Macros</th><td>Four for each synth. Your DAW can automate them, and every synth can use them.</td></tr>
+  </table>
+  <p><b>MORPH</b>, the waves, the switches, the arpeggiator and the saturator can't be moved from outside.</p>
+  <p>While a route moves Heliosyn, it adds a delay of one buffer and 4 ms, and reports it. Without such a route nothing changes. Routes are saved with the project.</p>
+</section>
+
+<section id="patches">
+  <h2><i>11</i>patches</h2>
+  <p class="lead">Click a patch to select it. Double-click to play it.</p>
+  <table class="keys">
+    <tr><th>IMPORT</th><td>Patches from <code>.mid</code>, <code>.syx</code> or <code>.zip</code>, several files at once. Each file with a full bank becomes a bank. An import never replaces one.</td></tr>
+    <tr><th>FILTER</th><td>Type part of a name to find it.</td></tr>
+    <tr><th>LOAD</th><td>Plays the selected patch.</td></tr>
+    <tr><th>STORE</th><td>Keeps the sound under the name you type. It asks whether to replace the selected patch or add a new one.</td></tr>
+    <tr><th>REVERT</th><td>Back to the patch as it was loaded.</td></tr>
+    <tr><th>INIT</th><td>A plain patch to start from.</td></tr>
+    <tr><th>EXPORT .SYX</th><td>The patch as a file. Sent to a SunSyn, it lands on <b>A·001</b>.</td></tr>
+    <tr><th>MANAGE</th><td>Your banks: open, rename, reorder, export or remove them.</td></tr>
+  </table>
+  <p>Banks live on your computer and are there in every project. A project saves its own sound, so it plays the same even if you change the bank.</p>
+</section>
+
+<section id="multi">
+  <h2>multi</h2>
+  <p class="lead">Up to eight patches at once, each on its own MIDI channel.</p>
+  <p>Switch <b>MODE</b> to <b>MULTI</b> and choose one of 128. The eight parts share the eight voices.</p>
+  <table class="range">
+    <tr><th>SINGLE PROGRAM</th><td>A·001 to B·128</td><td>The patch of this part, from the open bank.</td></tr>
+    <tr><th>MIDI CH</th><td>01 to 16</td><td>The channel it listens to. Give two parts the same one to layer them.</td></tr>
+    <tr><th>VOLUME</th><td>0 to 127</td><td>Its level.</td></tr>
+    <tr><th>TRANSPOSE</th><td>-24 to +24 ST</td><td>Its pitch, in semitones.</td></tr>
+    <tr><th>VOICE PAN</th><td>L64 to R63</td><td>Its place.</td></tr>
+    <tr><th>OUTPUT BUS</th><td>MIX, OUT 1 to OUT 8</td><td>Saved for the hardware. The plugin plays everything through its stereo output.</td></tr>
+  </table>
+  <p>A project with a multi plays the patches of its bank. Keep the bank if you use one.</p>
+</section>
+
+<section id="rom">
+  <h2><i>12</i>waves</h2>
+  <p class="lead">The ROM page holds the waves of the RCOs: 8 banks of 252 waves, 256 samples each.</p>
+  <table class="keys">
+    <tr><th>IMPORT .WAV INTO SLOT</th><td>Puts your own sound in the slot you chose, from 8 to 32 bit.</td></tr>
+    <tr><th>SINGLE CYCLE</th><td>The file is one wave and fills one slot.</td></tr>
+    <tr><th>MULTI-PAGE</th><td>The file is longer and fills the slots after it. Play it with <b>LOOP</b> turned up on <a href="#rco">RCO</a>.</td></tr>
+    <tr><th>AUDITION ON RCO 1</th><td>Sets RCO 1 to this wave, so you can play it.</td></tr>
+    <tr><th>LOAD WAVESET</th><td>A whole set, such as the one from JoMoX.</td></tr>
+    <tr><th>EXPORT .BIN ROM</th><td>Saves all banks as one file.</td></tr>
+    <tr><th>RESTORE CC0 DEFAULT</th><td>The built-in waves. On <b>SETUP</b> the button is <b>USE CC0 DEFAULT</b>.</td></tr>
+  </table>
+</section>
+
+<section id="setup">
+  <h2><i>13</i>setup</h2>
+  <table class="keys">
+    <tr><th>OPERATING SYSTEM</th><td>Choose another OS file, or start the synth again with <b>RELOAD</b>.</td></tr>
+    <tr><th>RCO WAVE ROM</th><td>Load a waveset, or go back to the built-in waves.</td></tr>
+    <tr><th>OPEN DATA FOLDER</th><td>Where the plugin keeps its copy of the OS, the waves and your banks. The folder is still called Sunbox.</td></tr>
+    <tr><th>MIDI CH</th><td><b>OMNI</b> listens to all channels, or choose one.</td></tr>
+    <tr><th>A4 TUNING</th><td>415 to 466 Hz.</td></tr>
+    <tr><th>FAST MODULATION</th><td>Works out modulation by oscillators and noise four times per sample. Such patches then take up to twice the CPU. It is off at first, and the same for all projects.</td></tr>
+    <tr><th>3D CAD BACKGROUND</th><td>The drawing of the synth behind the pages.</td></tr>
+    <tr><th>UI SCALE</th><td>The size of the window, 50 to 125 %. The corner goes up to 160 %.</td></tr>
+  </table>
+  <h3>Analyzer</h3>
+  <p><b>ANALYZER</b> shows what comes out: the spectrum, both levels with their peaks, the waveform, and how alike left and right are. <b>LIVE</b> freezes the picture, and <b>RESET PEAKS</b> clears the peaks.</p>
+</section>
+
+<section id="midi">
+  <h2><i>14</i>midi</h2>
+  <p class="lead">Each of these controllers moves a knob. Your DAW can automate the same ones by name.</p>
+  <ol class="ccs">
+    <li><i>5</i><span>Glide Intensity</span></li>
+    <li><i>7</i><span>Master Volume</span></li>
+    <li><i>10</i><span>Pan LFO Rate</span></li>
+    <li><i>13</i><span>Ext In Level</span></li>
+    <li><i>14</i><span>Filter Cutoff</span></li>
+    <li><i>15</i><span>Filter Resonance</span></li>
+    <li><i>20</i><span>Noise Level</span></li>
+    <li><i>21</i><span>VCO 1 Level</span></li>
+    <li><i>22</i><span>VCO 2 Level</span></li>
+    <li><i>23</i><span>RCO 1 Level</span></li>
+    <li><i>24</i><span>RCO 2 Level</span></li>
+    <li><i>25</i><span>VCO 2 Pulse Width</span></li>
+    <li><i>26</i><span>VCO 1 Pulse Width</span></li>
+    <li><i>27</i><span>VCO 2 Tune</span></li>
+    <li><i>28</i><span>VCO 2 Detune</span></li>
+    <li><i>29</i><span>LFO 1 Speed</span></li>
+    <li><i>30</i><span>LFO 2 Speed</span></li>
+    <li><i>40</i><span>Routing 1 Amount</span></li>
+    <li><i>41</i><span>Routing 2 Amount</span></li>
+    <li><i>42</i><span>Routing 3 Amount</span></li>
+    <li><i>43</i><span>Routing 4 Amount</span></li>
+    <li><i>44</i><span>Env 1 Attack</span></li>
+    <li><i>45</i><span>Env 1 Decay</span></li>
+    <li><i>46</i><span>Env 1 Sustain</span></li>
+    <li><i>47</i><span>Env 1 Release</span></li>
+    <li><i>48</i><span>Env 2 Attack</span></li>
+    <li><i>49</i><span>Env 2 Decay</span></li>
+    <li><i>50</i><span>Env 2 Sustain</span></li>
+    <li><i>51</i><span>Env 2 Release</span></li>
+    <li><i>52</i><span>Filter Env 1 Amt</span></li>
+    <li><i>53</i><span>Filter Key Track</span></li>
+    <li><i>54</i><span>VCA Env 2 Amt</span></li>
+    <li><i>55</i><span>Filter Pole 1</span></li>
+    <li><i>56</i><span>Filter Pole 2</span></li>
+    <li><i>57</i><span>Filter Pole 3</span></li>
+    <li><i>58</i><span>Filter Pole 4</span></li>
+    <li><i>59</i><span>LFO 1 Delay</span></li>
+    <li><i>60</i><span>LFO 2 Delay</span></li>
+    <li><i>61</i><span>Filter Morph</span></li>
+    <li><i>102</i><span>RCO 1 Wave</span></li>
+    <li><i>103</i><span>RCO 2 Wave</span></li>
+  </ol>
+  <p><b>CC 65</b> switches glide on and off.</p>
+</section>
+
+<section id="shortcuts">
+  <h2><i>15</i>shortcuts</h2>
+  <table class="keys">
+    <tr><th>Drag</th><td>Up and down turns a knob. Hold Shift for fine steps.</td></tr>
+    <tr><th>Wheel</th><td>Over a knob: one step at a time.</td></tr>
+    <tr><th>Double-click</th><td>On a knob: type a value. Enter sets it, Escape leaves it.</td></tr>
+    <tr><th>Alt-click</th><td>On a knob: back to the value of the loaded patch. On <b>AMOUNT</b>: back to 100 %. On <b>TYPE</b>: back to <b>SYNTH</b>.</td></tr>
+    <tr><th>Red</th><td>A knob that you changed since the patch was loaded.</td></tr>
+  </table>
+</section>
+
+<section id="help">
+  <h2><i>16</i>if it is silent</h2>
+  <table class="keys">
+    <tr><th>No sound</th><td>Is an OS loaded? The top line has to say <b>RUNNING</b>. Does <b>AUDITION</b> play? Then your notes don't arrive: look at <b>MIDI CH</b> in setup.</td></tr>
+    <tr><th>A patch is silent</th><td>Look at the mixer on <b>VCO</b>, and at <b>CUTOFF</b>: with poles on <b>HP</b> a high cutoff lets nothing through.</td></tr>
+    <tr><th>Factory presets sound wrong</th><td>Load the factory waves too. See <a href="#start">start</a>.</td></tr>
+    <tr><th>A tone without a key</th><td>The patch sends something to <b>VCA AM</b> without an envelope. Set its <b>MODIFIER</b> to <b>ENV2</b>.</td></tr>
+    <tr><th>LFO DELAY does nothing</th><td>Turn on <b>KEY</b>.</td></tr>
+    <tr><th>It crackles</th><td>The synth runs the real OS and eight analog voices, which takes CPU. Use a larger buffer, turn off <b>FAST MODULATION</b>, and watch the speed in the top line.</td></tr>
+    <tr><th>macOS won't load it</th><td>Clear the download mark. This is for VST3; the <a href="https://github.com/zerosize-audio/heliosyn#by-hand">readme</a> has the other formats.</td></tr>
+  </table>
+<pre>xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/heliosyn.vst3</pre>
+  <h3>How close is it?</h3>
+  <p>The digital half runs the original code. The analog half is modelled, and some of it, such as the strength of modulation and the drive of the filter, is an estimate. Patches come close to the hardware rather than match it.</p>
+  <p>Something else? <a href="https://github.com/zerosize-audio/heliosyn/issues">Tell us</a>, and say which system, DAW and format you use.</p>
+</section>
+
+<footer>
+  Heliosyn by Zerosize Audio<br>
+  <a href="https://github.com/zerosize-audio/heliosyn">source</a> · <a href="https://github.com/zerosize-audio/heliosyn/releases">releases</a>
+  <p>Heliosyn is an independent project. It isn't made, endorsed or supported by JoMoX, so please don't ask them for help with it. It isn't connected to UVI or its PX SunBox either. JoMoX and SunSyn are names of JoMoX El. Musikinstrumente GmbH, used here only to say what the plugin emulates. The OS, presets and waves are JoMoX's copyright: get them from JoMoX's website and don't pass them on.</p>
+</footer>
+</main>
+</div>
+</body>
+</html>
