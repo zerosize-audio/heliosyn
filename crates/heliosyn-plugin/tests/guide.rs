@@ -2,8 +2,8 @@
 
 use heliosyn_plugin::HELIOSYN_SKIN;
 use heliosyn_plugin::editor::{
-    LFO_WAVE_LABELS, OCTAVE_LABELS, ROUTING_DEST_LABELS, ROUTING_MOD_LABELS, ROUTING_SRC1_LABELS,
-    ROUTING_SRC2_LABELS, TAB_NAMES,
+    GUIDE_CONTROLLERS, GUIDE_MULTI, GUIDE_SECTIONS, GUIDE_START, LFO_WAVE_LABELS, OCTAVE_LABELS,
+    ROUTING_DEST_LABELS, ROUTING_MOD_LABELS, ROUTING_SRC1_LABELS, ROUTING_SRC2_LABELS, TAB_NAMES,
 };
 use heliosyn_plugin::igfx_map::IGFX_SCOPES;
 use heliosyn_plugin::params::{HeliosynParams, NUM_CC_PARAMS, PARAM_CC};
@@ -96,6 +96,16 @@ fn every_midi_controller_is_in_the_guide() {
 fn every_link_within_the_guide_leads_somewhere() {
     for link in PAGE.split("href=\"#").skip(1) {
         let (id, _) = link.split_once('"').expect("a closed attribute");
+        assert!(PAGE.contains(&format!("id=\"{id}\"")), "#{id}");
+    }
+}
+
+#[test]
+fn the_question_mark_leads_to_parts_of_the_guide() {
+    for id in GUIDE_SECTIONS
+        .into_iter()
+        .chain([GUIDE_START, GUIDE_CONTROLLERS, GUIDE_MULTI])
+    {
         assert!(PAGE.contains(&format!("id=\"{id}\"")), "#{id}");
     }
 }

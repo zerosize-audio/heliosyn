@@ -65,7 +65,22 @@ pub const TAB_NAMES: [&str; 12] = [
     "ANALYZER", "SETUP",
 ];
 
+const ROUTING_TAB: usize = 5;
 const XMOD_TAB: usize = 6;
+const PATCHES_TAB: usize = 8;
+
+/// The user guide: `docs/index.html`, which `.github/workflows/pages.yml` publishes.
+pub const GUIDE: &str = "https://zerosize-audio.github.io/heliosyn/";
+
+/// The section of the guide about each page.
+pub const GUIDE_SECTIONS: [&str; TAB_NAMES.len()] = [
+    "front", "vco", "rco", "filter", "movement", "routing", "xmod", "sat", "patches", "rom",
+    "analyzer", "setup",
+];
+/// The sections about what a page shows in place of its first view.
+pub const GUIDE_START: &str = "start";
+pub const GUIDE_CONTROLLERS: &str = "controllers";
+pub const GUIDE_MULTI: &str = "multi";
 
 const SCALE_PRESETS: [(&str, f32); 5] = [
     ("50%", 0.5),
@@ -733,11 +748,7 @@ impl EditorUi {
                 self.draw_header(ui, setter);
 
                 // 4. Active page body (or BYO OS onboarding screen when OS is missing on synth tabs)
-                let status = self.shared.status();
-                let show_onboarding =
-                    status == EngineStatus::NoFirmware && self.page <= 8 && self.page != XMOD_TAB;
-
-                if show_onboarding {
+                if self.is_onboarding() {
                     self.draw_onboarding(ui, plate);
                 } else {
                     match self.page {
@@ -783,6 +794,31 @@ impl EditorUi {
         }
     }
 
+    /// Whether the page is replaced by the one that asks for the OS.
+    fn is_onboarding(&self) -> bool {
+        self.shared.status() == EngineStatus::NoFirmware
+            && self.page <= PATCHES_TAB
+            && self.page != XMOD_TAB
+    }
+
+    /// The address of the guide, at the part about what is in view.
+    fn guide(&self) -> String {
+        let is_multi = || {
+            self.params
+                .persisted_patch
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .multi_mode
+        };
+        let section = match self.page {
+            _ if self.is_onboarding() => GUIDE_START,
+            ROUTING_TAB if self.routing_subview > 0 => GUIDE_CONTROLLERS,
+            PATCHES_TAB if is_multi() => GUIDE_MULTI,
+            page => GUIDE_SECTIONS[page],
+        };
+        format!("{GUIDE}#{section}")
+    }
+
     fn draw_header(&mut self, ui: &mut Ui, setter: &ParamSetter) {
         let prog = self.shared.program_index.load(Ordering::Relaxed);
         let prog_str = slot_label(prog);
@@ -810,6 +846,10 @@ impl EditorUi {
                         ui.add(Readout::new("VOICES", &voices_str).accent(voices > 0));
                     },
                     |ui| {
+                        let question = Button::new("?").width(metrics::BUTTON_H);
+                        if ui.add(question).clicked() {
+                            ui.open_url(egui::OpenUrl::new_tab(self.guide()));
+                        }
                         if self.page == XMOD_TAB {
                             return self.shared.xmod.tools(ui);
                         }
@@ -1526,6 +1566,72 @@ mod tests {
             .store(EngineStatus::Running as u8, Ordering::Release);
         let params = Arc::new(HeliosynParams::default());
         (EditorUi::new(params, shared), place)
+    }
+
+    #[test]
+    fn the_question_mark_opens_the_guide_at_what_is_in_view() {
+        let (mut ui, place) = test_editor("guide");
+        let setter = ParamSetter::new(&DummyGuiContext);
+        let ctx = egui::Context::default();
+        zerosize_ui::install(&ctx, crate::HELIOSYN_SKIN);
+        let mut time = 0.0;
+        // Clicks the button and returns the section that it opens.
+        let mut opened = |ui: &mut EditorUi| {
+            let at = pos2(metrics::CANVAS_W - 58.0, metrics::HEADER_H / 2.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut urls = Vec::new();
+            time += 1.0;
+            for event in [egui::Event::PointerMoved(at), button(true), button(false)] {
+                time += 0.02;
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        Pos2::ZERO,
+                        vec2(metrics::CANVAS_W, metrics::CANVAS_H),
+                    )),
+                    time: Some(time),
+                    events: vec![event],
+                    ..egui::RawInput::default()
+                };
+                let mut out = ctx.run_ui(raw, |root| ui.draw(root, &setter));
+                out.textures_delta.clear();
+                urls.extend(
+                    out.platform_output
+                        .commands
+                        .into_iter()
+                        .filter_map(|command| match command {
+                            egui::OutputCommand::OpenUrl(open) => Some(open.url),
+                            _ => None,
+                        }),
+                );
+            }
+            let [url] = urls.as_slice() else {
+                panic!("page {} opened {urls:?}", ui.page);
+            };
+            url.strip_prefix(GUIDE).unwrap().to_owned()
+        };
+
+        for (page, section) in GUIDE_SECTIONS.iter().enumerate() {
+            ui.page = page;
+            assert_eq!(opened(&mut ui), format!("#{section}"));
+        }
+        ui.page = ROUTING_TAB;
+        ui.routing_subview = 2;
+        assert_eq!(opened(&mut ui), "#controllers");
+        ui.page = PATCHES_TAB;
+        ui.params.persisted_patch.lock().unwrap().multi_mode = true;
+        assert_eq!(opened(&mut ui), "#multi");
+        ui.shared
+            .status
+            .store(EngineStatus::NoFirmware as u8, Ordering::Release);
+        assert_eq!(opened(&mut ui), "#start");
+        ui.page = XMOD_TAB;
+        assert_eq!(opened(&mut ui), "#xmod");
+        let _ = std::fs::remove_dir_all(&place.data);
     }
 
     /// A preset file with `n` Singles that differ from those of other `seed`s.

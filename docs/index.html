@@ -90,12 +90,14 @@
     <text x="195" y="36" font-size="14" text-anchor="start">PROG A·001</text>
     <text x="340" y="36" font-size="14" text-anchor="start">VOICES 4/8</text>
     <text x="483" y="36" font-size="14" text-anchor="start">RUNNING</text>
-    <rect class="d" x="918" y="12" width="75" height="36" rx="4"/>
-    <text x="955.5" y="35" font-size="13" text-anchor="middle">INIT</text>
-    <rect class="d" x="1006" y="12" width="134" height="36" rx="18"/>
-    <text x="1073" y="35" font-size="13" text-anchor="middle">AUDITION</text>
-    <rect class="d" x="1153" y="12" width="86" height="36" rx="4"/>
-    <text x="1196" y="35" font-size="13" text-anchor="middle">PANIC</text>
+    <rect class="d" x="870" y="12" width="75" height="36" rx="4"/>
+    <text x="907.5" y="35" font-size="13" text-anchor="middle">INIT</text>
+    <rect class="d" x="958" y="12" width="134" height="36" rx="18"/>
+    <text x="1025" y="35" font-size="13" text-anchor="middle">AUDITION</text>
+    <rect class="d" x="1105" y="12" width="86" height="36" rx="4"/>
+    <text x="1148" y="35" font-size="13" text-anchor="middle">PANIC</text>
+    <rect class="d" x="1204" y="12" width="36" height="36" rx="4"/>
+    <text x="1222" y="35" font-size="13" text-anchor="middle">?</text>
     <text x="190" y="106" font-size="13" text-anchor="middle">BANK A</text>
     <text x="190" y="212" font-size="112" text-anchor="middle" style="fill:var(--ink)">001</text>
     <path class="d" d="M48 162l-8 11 8 11M332 162l8 11-8 11"/>
@@ -205,7 +207,7 @@
     <a href="#f6" aria-label="6, The signal path"><circle cx="918" cy="395" r="17"/><text x="918" y="401">6</text></a>
     <a href="#f7" aria-label="7, Eight knobs"><circle cx="640" cy="640" r="17"/><text x="640" y="646">7</text></a>
     <a href="#f8" aria-label="8, The state of the synth"><circle cx="640" cy="31" r="17"/><text x="640" y="37">8</text></a>
-    <a href="#f9" aria-label="9, INIT, AUDITION and PANIC"><circle cx="1079" cy="80" r="17"/><text x="1079" y="86">9</text></a>
+    <a href="#f9" aria-label="9, INIT, AUDITION, PANIC and ?"><circle cx="1031" cy="80" r="17"/><text x="1031" y="86">9</text></a>
     <a href="#f10" aria-label="10, The pages"><circle cx="640" cy="862" r="17"/><text x="640" y="868">10</text></a>
     <a href="#f11" aria-label="11, The corner"><circle cx="1228" cy="880" r="17"/><text x="1228" y="886">11</text></a>
   </svg>
@@ -218,7 +220,7 @@
     <li id="f6"><i>6</i><span>The way the sound takes. Click a stage to open the page where it is set.</span></li>
     <li id="f7"><i>7</i><span>The eight main knobs. <b>ATTACK</b> and <b>DECAY</b> are those of envelope 1, which moves the filter. <b>RELEASE</b> is that of envelope 2, which sets the volume.</span></li>
     <li id="f8"><i>8</i><span>The program, the voices that sound, and how many times faster than needed your computer runs the synth. Below 1 it can't keep up.</span></li>
-    <li id="f9"><i>9</i><span><b>INIT</b> starts from a plain patch. <b>AUDITION</b> plays a chord. <b>PANIC</b> stops every note.</span></li>
+    <li id="f9"><i>9</i><span><b>INIT</b> starts from a plain patch. <b>AUDITION</b> plays a chord. <b>PANIC</b> stops every note. <b>?</b> opens this guide at the page you are on, in versions after 0.2.0.</span></li>
     <li id="f10"><i>10</i><span>The pages. Each part of the synth has its own.</span></li>
     <li id="f11"><i>11</i><span>Drag the corner to resize, from 50 to 160 %. Double-click it for 62.5 %.</span></li>
   </ol>
@@ -550,7 +552,7 @@
     <tr><th>3D CAD BACKGROUND</th><td>The drawing of the synth behind the pages.</td></tr>
     <tr><th>UI SCALE</th><td>The size of the window, 50 to 125 %. The corner goes up to 160 %.</td></tr>
   </table>
-  <h3>Analyzer</h3>
+  <h3 id="analyzer">Analyzer</h3>
   <p><b>ANALYZER</b> shows what comes out: the spectrum, both levels with their peaks, the waveform, and how alike left and right are. <b>LIVE</b> freezes the picture, and <b>RESET PEAKS</b> clears the peaks.</p>
 </section>
 
