@@ -537,7 +537,7 @@ impl AnalogVoice {
     #[must_use]
     pub fn new(index: usize, host_sample_rate_hz: f64) -> Self {
         let _ = pan_lut();
-        let base_seed = ((index as u64) + 1) * 0xA24B_AED4_963E_E407;
+        let base_seed = ((index as u64) + 1).wrapping_mul(0xA24B_AED4_963E_E407);
         let mut latch = [0u8; 10];
         // Default all 4 routing elements OFF (`0x4A = 0x0F`, `0x4B = 0xFF`), all 4 poles LP (`0x43 = 0x0F`).
         latch[1] = 0x0F;
